@@ -173,6 +173,13 @@ def _error_code(response: httpx.Response) -> object:
 
 def _aggregate(outcomes: Sequence[_Outcome], durations: Sequence[float]) -> EndToEndReport:
     answered = [o for o in outcomes if o.status == "answered"]
+    # Blocked and failed requests never got an answer from the model: their timings
+    # would describe the gateway's refusal or an error, not a round trip.
+    latencies = [
+        duration
+        for outcome, duration in zip(outcomes, durations, strict=True)
+        if outcome.status == "answered"
+    ]
     return EndToEndReport(
         prompts=len(outcomes),
         answered=len(answered),
@@ -185,7 +192,7 @@ def _aggregate(outcomes: Sequence[_Outcome], durations: Sequence[float]) -> EndT
         placeholders_returned=sum(o.placeholders_returned for o in answered),
         values_restored=sum(o.restored for o in answered),
         latency_ms={
-            "p50": round(percentile(durations, 50), 1) if durations else 0.0,
-            "p95": round(percentile(durations, 95), 1) if durations else 0.0,
+            "p50": round(percentile(latencies, 50), 1) if latencies else 0.0,
+            "p95": round(percentile(latencies, 95), 1) if latencies else 0.0,
         },
     )

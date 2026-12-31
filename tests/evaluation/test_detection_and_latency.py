@@ -36,10 +36,11 @@ def test_overhead_benchmark_returns_paired_percentiles() -> None:
         assert set(result.as_dict()["overhead_ms"]) == {"p50", "p95"}
 
 
-def _fake_llm(status: int = 200) -> httpx.MockTransport:
+def _fake_llm(status: int = 200, delay_s: float = 0.0) -> httpx.MockTransport:
     """Stands in for Ollama: repeats the prompt, so placeholders come back intact."""
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(delay_s)
         if status != 200:
             return httpx.Response(status, json={"error": {"message": "down"}})
         return echo_upstream(request)
@@ -73,3 +74,21 @@ def test_end_to_end_counts_upstream_failures_and_never_as_policy_blocks(status: 
         )
     )
     assert (report.failed, report.blocked, report.answered) == (len(samples), 0, 0)
+
+
+def test_end_to_end_latency_covers_only_prompts_that_reached_the_llm() -> None:
+    corpus = generate_corpus(200, seed=4)
+    answered = [s for s in corpus if s.entities and all(e.label != "CARD" for e in s.entities)]
+    blocked = [s for s in corpus if any(e.label == "CARD" for e in s.entities)]
+    model_delay_ms = 50
+    report = asyncio.run(
+        run_end_to_end(
+            [answered[0], *blocked[:3]],
+            base_url="http://llm.test/v1",
+            model="fake",
+            transport=_fake_llm(delay_s=model_delay_ms / 1000),
+        )
+    )
+    assert (report.answered, report.blocked) == (1, 3)
+    # Blocked requests never wait for the model; counting them would halve the median.
+    assert report.latency_ms["p50"] >= model_delay_ms

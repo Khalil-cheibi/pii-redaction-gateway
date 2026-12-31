@@ -127,7 +127,8 @@ def render_e2e(payload: Mapping[str, Any]) -> str:
             f"| Original values present in the restored answer | "
             f"{results['values_restored_in_answer']} of {results['protected_values']} |",
             f"| Person names sent in clear (name plugin off) | {results['names_sent_in_clear']} |",
-            f"| Latency p50 / p95 (gateway + LLM) | {_ms(results['latency_ms'], digits=0)} |",
+            f"| Latency p50 / p95 of answered prompts (gateway + LLM) "
+            f"| {_ms(results['latency_ms'], digits=0)} |",
         ]
     )
 

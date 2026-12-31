@@ -115,7 +115,7 @@ def test_render_results_includes_every_section(tmp_path: Path) -> None:
     assert "`fake-model`" in markdown
     assert "to repeat every identifier" in markdown  # the prompt is disclosed
     assert "| Placeholders returned intact by the model | 5 of 6 (83.3 %) |" in markdown
-    assert "| Latency p50 / p95 (gateway + LLM) | 900 / 1500 ms |" in markdown
+    assert "| Latency p50 / p95 of answered prompts (gateway + LLM) | 900 / 1500 ms |" in markdown
     assert "commit `abc1234`" in markdown
 
 
