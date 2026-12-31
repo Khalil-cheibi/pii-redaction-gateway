@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator, Callable
@@ -7,6 +8,8 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from pii_gateway.gateway.app import _relay
+from pii_gateway.gateway.audit import AuditTrail
 from tests.gateway.conftest import FakeUpstream, chunk, sse_bytes, streamed_text
 
 Gateway = Callable[..., tuple[TestClient, FakeUpstream]]
@@ -139,6 +142,22 @@ def test_error_body_read_failure_before_streaming_is_mapped(gateway: Gateway) ->
     response = client.post("/v1/chat/completions", json=_stream_body())
     assert response.status_code == 504
     assert response.json()["error"]["code"] == "upstream_timeout"
+
+
+def test_client_disconnect_is_audited_as_such(caplog: pytest.LogCaptureFixture) -> None:
+    async def upstream_body() -> AsyncIterator[bytes]:
+        yield sse_bytes([chunk("first ")], done=False)
+        yield sse_bytes([chunk("second")])
+
+    async def client_leaves_after_the_first_event() -> None:
+        trail = AuditTrail(endpoint="chat.completions")
+        relay = _relay(httpx.Response(200, content=upstream_body()), {}, trail)
+        await anext(relay)
+        await relay.aclose()  # what the server does when the client goes away
+
+    with caplog.at_level(logging.INFO, logger="pii_gateway.audit"):
+        asyncio.run(client_leaves_after_the_first_event())
+    assert _audit_outcomes(caplog) == ["client_disconnected"]
 
 
 def _audit_outcomes(caplog: pytest.LogCaptureFixture) -> list[str]:
