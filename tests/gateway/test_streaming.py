@@ -79,6 +79,18 @@ def test_non_json_events_and_comments_are_tolerated(gateway: Gateway) -> None:
     assert EMAIL in lines[1]
 
 
+def test_choices_with_a_malformed_index_are_relayed_unchanged(gateway: Gateway) -> None:
+    odd = chunk("<EMAIL_1>")
+    odd["choices"][0]["index"] = [0]  # unhashable: cannot key a per-choice restorer
+    body = sse_bytes([odd, chunk("ok <EMAIL_1>"), chunk(None, "stop")])
+    client, _ = gateway(lambda _: httpx.Response(200, content=body))
+    with client.stream("POST", "/v1/chat/completions", json=_stream_body()) as response:
+        data = [line[6:] for line in response.iter_lines() if line.startswith("data: ")]
+    assert json.loads(data[0])["choices"][0] == odd["choices"][0]
+    assert json.loads(data[1])["choices"][0]["delta"]["content"] == f"ok {EMAIL}"
+    assert data[-1] == "[DONE]"
+
+
 def test_upstream_error_before_streaming_is_a_json_error(gateway: Gateway) -> None:
     client, _ = gateway(lambda _: httpx.Response(503, json={"error": {"message": "overloaded"}}))
     response = client.post("/v1/chat/completions", json=_stream_body())

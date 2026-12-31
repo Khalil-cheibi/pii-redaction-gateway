@@ -68,9 +68,10 @@ class _EventRestorer:
 
     def _restore_choice(self, choice: Any) -> Any:
         delta = choice.get("delta") if isinstance(choice, dict) else None
-        if not isinstance(delta, dict):
-            return choice
-        restorer = self._restorers.setdefault(choice.get("index", 0), StreamRestorer(self._mapping))
+        index = choice.get("index", 0) if isinstance(choice, dict) else None
+        if not isinstance(delta, dict) or not isinstance(index, int):
+            return choice  # not an OpenAI chunk choice: relayed as received
+        restorer = self._restorers.setdefault(index, StreamRestorer(self._mapping))
         restored = dict(delta)
         if isinstance(delta.get("content"), str):
             restored["content"] = restorer.feed(delta["content"])
