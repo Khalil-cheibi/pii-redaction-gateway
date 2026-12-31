@@ -120,6 +120,16 @@ def test_invalid_requests_get_400(gateway: Gateway, raw_body: bytes, fragment: s
     assert upstream.requests == []
 
 
+@pytest.mark.parametrize("flag", ["true", 1, "false"])
+def test_stream_flag_must_be_a_json_boolean(gateway: Gateway, flag: object) -> None:
+    # A coerced flag could make the gateway and the upstream disagree on streaming.
+    client, upstream = gateway()
+    response = client.post("/v1/chat/completions", json=_chat("hi", stream=flag))
+    assert response.status_code == 400
+    assert "stream" in response.json()["error"]["message"]
+    assert upstream.requests == []
+
+
 def _raise(error: Exception) -> Callable[[httpx.Request], httpx.Response]:
     def responder(request: httpx.Request) -> httpx.Response:
         raise error

@@ -1,7 +1,8 @@
 """HTTP client for the upstream OpenAI-compatible server, with explicit error mapping."""
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from typing import Any, Final
 
 import httpx
@@ -61,7 +62,8 @@ class UpstreamClient:
         response = await self._send(request, stream=True)
         if response.is_error:
             try:
-                await response.aread()
+                with _mapped_transport_errors():
+                    await response.aread()
                 _checked(response)
             finally:
                 await response.aclose()
@@ -75,14 +77,21 @@ class UpstreamClient:
         await self._client.aclose()
 
     async def _send(self, request: httpx.Request, *, stream: bool) -> httpx.Response:
-        try:
+        with _mapped_transport_errors():
             return await self._client.send(request, stream=stream)
-        except httpx.TimeoutException as error:
-            msg = "the upstream LLM server did not answer in time"
-            raise UpstreamTimeoutError(msg) from error
-        except httpx.TransportError as error:
-            msg = "the upstream LLM server is unreachable"
-            raise UpstreamUnavailableError(msg) from error
+
+
+@contextmanager
+def _mapped_transport_errors() -> Iterator[None]:
+    """Turn httpx network failures (sending, or reading a body) into gateway errors."""
+    try:
+        yield
+    except httpx.TimeoutException as error:
+        msg = "the upstream LLM server did not answer in time"
+        raise UpstreamTimeoutError(msg) from error
+    except httpx.TransportError as error:
+        msg = "the upstream LLM server is unreachable"
+        raise UpstreamUnavailableError(msg) from error
 
 
 def _checked(response: httpx.Response) -> httpx.Response:

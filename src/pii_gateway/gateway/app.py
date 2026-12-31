@@ -1,5 +1,6 @@
 """FastAPI application factory and routes."""
 
+import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator, Mapping
@@ -134,18 +135,21 @@ class _ChatProxy:
 async def _relay(
     upstream_response: httpx.Response, mapping: Mapping[str, str], trail: AuditTrail
 ) -> AsyncIterator[bytes]:
-    outcome = "client_disconnected"
+    outcome = "error"  # anything not handled below is a bug, not a disconnect
     try:
         async for event in restore_sse(upstream_response.aiter_lines(), mapping):
             yield event
         outcome = "ok"
-    except httpx.TransportError:
+    except httpx.RequestError:  # network failures, and undecodable bodies (DecodingError)
         outcome = "stream_error"
         LOGGER.warning("upstream stream interrupted (request_id=%s)", trail.request_id)
         payload = error_payload(
             "the upstream stream was interrupted", "upstream_error", "upstream_stream_error"
         )
         yield sse_event(json.dumps(payload))
+    except (asyncio.CancelledError, GeneratorExit):
+        outcome = "client_disconnected"
+        raise
     finally:
         await upstream_response.aclose()
         trail.emit(200, outcome)

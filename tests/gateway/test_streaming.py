@@ -1,8 +1,10 @@
 import json
+import logging
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from tests.gateway.conftest import FakeUpstream, chunk, sse_bytes, streamed_text
@@ -91,6 +93,57 @@ def test_mid_stream_failure_ends_with_an_error_event(gateway: Gateway) -> None:
         data = [line[6:] for line in response.iter_lines() if line.startswith("data: ")]
     assert json.loads(data[0])["choices"][0]["delta"]["content"] == "partial "
     assert json.loads(data[-1])["error"]["code"] == "upstream_stream_error"
+
+
+def test_undecodable_stream_ends_with_an_error_event_and_is_audited(
+    gateway: Gateway, caplog: pytest.LogCaptureFixture
+) -> None:
+    # httpx.DecodingError is a RequestError but not a TransportError.
+    async def not_gzip() -> AsyncIterator[bytes]:
+        yield b"this body claims to be gzip"
+
+    gzip_header = {"content-encoding": "gzip"}
+    client, _ = gateway(lambda _: httpx.Response(200, headers=gzip_header, content=not_gzip()))
+    with (
+        caplog.at_level(logging.INFO, logger="pii_gateway.audit"),
+        client.stream("POST", "/v1/chat/completions", json=_stream_body()) as response,
+    ):
+        data = [line[6:] for line in response.iter_lines() if line.startswith("data: ")]
+    assert json.loads(data[-1])["error"]["code"] == "upstream_stream_error"
+    assert _audit_outcomes(caplog) == ["stream_error"]
+
+
+def test_unexpected_stream_failure_is_audited_as_an_error(
+    gateway: Gateway, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def failing() -> AsyncIterator[bytes]:
+        yield sse_bytes([chunk("partial ")], done=False)
+        raise RuntimeError("bug in the relay")
+
+    client, _ = gateway(lambda _: httpx.Response(200, content=failing()))
+    with (
+        caplog.at_level(logging.INFO, logger="pii_gateway.audit"),
+        pytest.raises(RuntimeError),
+        client.stream("POST", "/v1/chat/completions", json=_stream_body()) as response,
+    ):
+        list(response.iter_lines())
+    assert _audit_outcomes(caplog) == ["error"]
+
+
+def test_error_body_read_failure_before_streaming_is_mapped(gateway: Gateway) -> None:
+    async def stalled() -> AsyncIterator[bytes]:
+        raise httpx.ReadTimeout("error body never arrived")
+        yield b""  # pragma: no cover - makes this an async generator
+
+    client, _ = gateway(lambda _: httpx.Response(503, content=stalled()))
+    response = client.post("/v1/chat/completions", json=_stream_body())
+    assert response.status_code == 504
+    assert response.json()["error"]["code"] == "upstream_timeout"
+
+
+def _audit_outcomes(caplog: pytest.LogCaptureFixture) -> list[str]:
+    records = [r for r in caplog.records if r.name == "pii_gateway.audit"]
+    return [json.loads(record.getMessage())["outcome"] for record in records]
 
 
 def test_streaming_respects_the_block_policy(gateway: Gateway) -> None:

@@ -10,7 +10,7 @@ import json
 from collections.abc import Iterator, Mapping
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
 from pii_gateway.errors import InvalidRequestError
 from pii_gateway.placeholders import restore_text
@@ -32,7 +32,9 @@ class ChatCompletionRequest(BaseModel):
 
     model: str = Field(min_length=1, max_length=256)
     messages: list[ChatMessage] = Field(min_length=1)
-    stream: bool = False
+    # Strict: the body is forwarded as sent, so "true" or 1 must not be read as a boolean
+    # here while the upstream interprets it differently.
+    stream: StrictBool = False
 
 
 def validate_chat_request(body: Mapping[str, Any]) -> ChatCompletionRequest:
