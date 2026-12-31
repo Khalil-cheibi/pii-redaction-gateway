@@ -200,3 +200,18 @@ def test_audit_log_has_counts_but_no_personal_data(
     ]
     for secret in (EMAIL, IBAN, "4111"):
         assert secret not in caplog.text
+
+
+def test_audit_keeps_model_and_counts_when_a_later_stage_fails(
+    gateway: Gateway, caplog: pytest.LogCaptureFixture
+) -> None:
+    client, _ = gateway(_raise(httpx.ConnectError("refused")))
+    with caplog.at_level(logging.INFO, logger="pii_gateway.audit"):
+        client.post("/v1/chat/completions", json=_chat(PROMPT))
+        client.post("/v1/chat/completions", json=_chat("Card 4111 1111 1111 1111"))
+
+    audit = [json.loads(r.getMessage()) for r in caplog.records if r.name == "pii_gateway.audit"]
+    assert [(a["outcome"], a["status"], a["model"], a["entities"]) for a in audit] == [
+        ("upstream_error", 502, "test-model", {"EMAIL": 1, "IBAN": 1}),
+        ("blocked", 400, "test-model", {"CARD": 1}),
+    ]

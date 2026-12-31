@@ -6,6 +6,7 @@ measures what the unit tests cannot: whether personal data leaked to the LLM, wh
 the model kept the placeholders intact, and whether the client got the values back.
 """
 
+import json
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -24,7 +25,7 @@ from pii_gateway.placeholders import PLACEHOLDER
 INSTRUCTION = (
     "Answer the customer message below in its own language, in at most three sentences. "
     "Repeat every identifier exactly as written (names, e-mail addresses, phone numbers, "
-    "account, insurance and reference numbers), including tokens such as <EMAIL_1>.\n\n"
+    "account, insurance and reference numbers), including any token in angle brackets.\n\n"
     "Message: "
 )
 _DROPPED_HEADERS = ("content-encoding", "content-length", "transfer-encoding")
@@ -136,8 +137,11 @@ async def _one(
         return _Outcome("blocked")
     if response.status_code != httpx.codes.OK:
         return _Outcome("failed")
-    sent, raw_answer = (part.decode("utf-8", "replace") for part in recorder.exchanges[-1])
-    answer = response.json()["choices"][0]["message"].get("content") or ""
+    # Parse both bodies: JSON encoders may escape "<" (Go's encoder writes \u003c).
+    sent_body, upstream_body = (json.loads(part) for part in recorder.exchanges[-1])
+    sent = "\n".join(str(m.get("content")) for m in sent_body["messages"])
+    raw_answer = _answer_text(upstream_body)
+    answer = _answer_text(response.json())
     protected = [(kind, value) for kind, value in sample.values() if kind is not EntityType.PERSON]
     placeholders = set(PLACEHOLDER.findall(sent))
     return _Outcome(
@@ -151,6 +155,10 @@ async def _one(
         placeholders_returned=sum(token in raw_answer for token in placeholders),
         restored=sum(value in answer for _, value in protected),
     )
+
+
+def _answer_text(payload: dict[str, Any]) -> str:
+    return str(payload["choices"][0]["message"].get("content") or "")
 
 
 def _aggregate(outcomes: Sequence[_Outcome], durations: Sequence[float]) -> EndToEndReport:

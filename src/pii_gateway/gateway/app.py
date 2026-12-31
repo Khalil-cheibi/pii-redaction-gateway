@@ -4,6 +4,7 @@ import json
 import logging
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -75,47 +76,59 @@ def _router(
         trail.emit(200, "ok")
         return JSONResponse(payload, headers={"x-request-id": trail.request_id})
 
+    proxy = _ChatProxy(settings, pseudonymiser, upstream)
+
     @router.post("/v1/chat/completions")
     async def chat_completions(request: Request) -> Response:
-        trail = AuditTrail(endpoint="chat.completions")
-        try:
-            return await _chat(request, trail, settings, pseudonymiser, upstream)
-        except BlockedByPolicyError as error:
-            return _failed(error, trail.with_counts(error.counts, {}))
-        except PiiGatewayError as error:
-            return _failed(error, trail)
+        return await proxy.handle(request)
 
     return router
 
 
-async def _chat(
-    request: Request,
-    trail: AuditTrail,
-    settings: Settings,
-    pseudonymiser: Pseudonymiser,
-    upstream: UpstreamClient,
-) -> Response:
-    body = await read_json_body(request, settings.max_request_bytes)
-    chat = validate_chat_request(body)
-    trail = trail.with_request(chat.model, chat.stream)
-    messages: list[dict[str, Any]] = body["messages"]
-    # Detection is CPU-bound (regexes, phonenumbers): keep it off the event loop.
-    batch = await run_in_threadpool(pseudonymiser.pseudonymise, collect_texts(messages))
-    trail = trail.with_counts(batch.entity_counts, batch.action_counts)
-    forwarded = {**body, "messages": replace_texts(messages, iter(batch.texts))}
-    if chat.stream:
-        upstream_response = await upstream.open_chat_stream(forwarded)
-        return StreamingResponse(
-            _relay(upstream_response, batch.restore_map, trail),
-            media_type="text/event-stream",
-            headers={"x-request-id": trail.request_id, "cache-control": "no-cache"},
-        )
-    payload = await upstream.chat_completion(forwarded)
-    trail.emit(200, "ok")
-    return JSONResponse(
-        restore_completion(payload, batch.restore_map),
-        headers={"x-request-id": trail.request_id},
-    )
+@dataclass(frozen=True, slots=True)
+class _ChatProxy:
+    """Validate -> pseudonymise -> forward -> restore, auditing whichever stage fails."""
+
+    settings: Settings
+    pseudonymiser: Pseudonymiser
+    upstream: UpstreamClient
+
+    async def handle(self, request: Request) -> Response:
+        trail = AuditTrail(endpoint="chat.completions")
+        try:
+            body = await read_json_body(request, self.settings.max_request_bytes)
+            chat = validate_chat_request(body)
+        except PiiGatewayError as error:
+            return _failed(error, trail)
+        trail = trail.with_request(chat.model, chat.stream)
+        messages: list[dict[str, Any]] = body["messages"]
+        try:
+            # Detection is CPU-bound (regexes, phonenumbers): keep it off the event loop.
+            texts = collect_texts(messages)
+            batch = await run_in_threadpool(self.pseudonymiser.pseudonymise, texts)
+        except BlockedByPolicyError as error:
+            return _failed(error, trail.with_counts(error.counts, {}))
+        trail = trail.with_counts(batch.entity_counts, batch.action_counts)
+        forwarded = {**body, "messages": replace_texts(messages, iter(batch.texts))}
+        try:
+            return await self._forward(forwarded, chat.stream, batch.restore_map, trail)
+        except PiiGatewayError as error:
+            return _failed(error, trail)
+
+    async def _forward(
+        self, body: dict[str, Any], stream: bool, mapping: Mapping[str, str], trail: AuditTrail
+    ) -> Response:
+        headers = {"x-request-id": trail.request_id}
+        if stream:
+            upstream_response = await self.upstream.open_chat_stream(body)
+            return StreamingResponse(
+                _relay(upstream_response, mapping, trail),
+                media_type="text/event-stream",
+                headers={**headers, "cache-control": "no-cache"},
+            )
+        payload = await self.upstream.chat_completion(body)
+        trail.emit(200, "ok")
+        return JSONResponse(restore_completion(payload, mapping), headers=headers)
 
 
 async def _relay(
