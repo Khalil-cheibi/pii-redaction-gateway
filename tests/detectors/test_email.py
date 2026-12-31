@@ -16,6 +16,9 @@ Found = Callable[[Detector, str], list[str]]
         ("<jean+news@mail.example.org>, then", ["jean+news@mail.example.org"]),
         ("End of sentence: info@corp.test.", ["info@corp.test"]),
         ("two: a.b@example.net;c_d@example.com", ["a.b@example.net", "c_d@example.com"]),
+        # Internationalised addresses (RFC 6531 local parts, IDN domains) must not leak.
+        ("Mail an jörg.müller@example.ch bitte", ["jörg.müller@example.ch"]),
+        ("écrire à info@zürich.example.", ["info@zürich.example"]),
     ],
 )
 def test_finds_email_addresses(found: Found, text: str, expected: list[str]) -> None:
@@ -24,7 +27,15 @@ def test_finds_email_addresses(found: Found, text: str, expected: list[str]) -> 
 
 @pytest.mark.parametrize(
     "text",
-    ["no at sign here", "user@localhost", "@example.com", "price 5@10 CHF", "<EMAIL_1> again"],
+    [
+        "no at sign here",
+        "user@localhost",
+        "@example.com",
+        "price 5@10 CHF",
+        "<EMAIL_1> again",
+        "ratio 3@4.5",
+        "handle_@_x.y",
+    ],
 )
 def test_ignores_non_addresses(found: Found, text: str) -> None:
     assert found(EmailDetector(), text) == []

@@ -14,6 +14,7 @@ Found = Callable[[Detector, str], list[str]]
         ("AHV-Nr. 756.1234.5678.97.", ["756.1234.5678.97"]),
         ("No AVS 7561234567897 ok", ["7561234567897"]),
         ("spaced 756 1234 5678 97", ["756 1234 5678 97"]),
+        ("hand-typed 756-1234-5678-97 ok", ["756-1234-5678-97"]),
         ("Nr.756.0000.0000.02", ["756.0000.0000.02"]),
     ],
 )
@@ -26,6 +27,7 @@ def test_finds_valid_ahv_numbers(found: Found, text: str, expected: list[str]) -
     [
         "756.1234.5678.90",  # wrong EAN-13 check digit
         "756.1234 5678.97",  # mixed separators
+        "756-1234.5678-97",  # mixed separators
         "17561234567897",  # part of a longer number
         "757.1234.5678.97",  # wrong prefix
     ],

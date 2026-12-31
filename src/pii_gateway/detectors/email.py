@@ -1,4 +1,10 @@
-"""E-mail addresses (pragmatic ASCII subset of RFC 5321)."""
+"""E-mail addresses: a pragmatic subset of RFC 5321, including internationalised ones.
+
+Letters are Unicode letters, so ``jörg.müller@example.ch`` (RFC 6531) and IDN domains
+such as ``info@zürich.example`` are found too: an address that is not recognised
+would reach the LLM in clear. Quoted local parts and IP-literal domains are not
+supported.
+"""
 
 import re
 from collections.abc import Iterator
@@ -10,11 +16,12 @@ _MAX_LOCAL_PART: Final = 64
 _MAX_ADDRESS: Final = 254
 _SCORE: Final = 0.95
 
+# [^\W_] is a Unicode letter or digit; \w adds the underscore.
 _EMAIL = re.compile(
     r"(?<![\w.%+-])"
-    r"(?P<local>[A-Za-z0-9](?:[A-Za-z0-9._%+-]*[A-Za-z0-9_%+-])?)"
+    r"(?P<local>[^\W_](?:[\w.%+-]*[\w%+-])?)"
     r"@"
-    r"(?P<domain>(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63})"
+    r"(?P<domain>(?:[^\W_](?:(?:[^\W_]|-){0,61}[^\W_])?\.)+[^\W\d_]{2,63})"
     r"(?![\w-])"
 )
 

@@ -9,8 +9,8 @@ from pii_gateway.entities import Detection, EntityType
 
 _DOTTED_SCORE: Final = 0.99
 _OTHER_SCORE: Final = 0.95
-# Separators must be consistent: all dots, all spaces or none.
-_AHV = re.compile(r"(?<!\d)756(?P<sep>[. ]?)\d{4}(?P=sep)\d{4}(?P=sep)\d{2}(?!\d)(?!\.\d)")
+# Separators must be consistent: all dots, all spaces, all dashes (hand-typed) or none.
+_AHV = re.compile(r"(?<!\d)756(?P<sep>[. -]?)\d{4}(?P=sep)\d{4}(?P=sep)\d{2}(?!\d)(?![.-]\d)")
 
 
 class AhvDetector:
