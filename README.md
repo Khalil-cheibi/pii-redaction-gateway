@@ -1,7 +1,184 @@
 # pii-redaction-gateway
 
-## Results
+An OpenAI-compatible proxy that finds personal data in chat prompts, replaces it with placeholders before the request reaches an LLM (local or cloud), and puts the real values back into the answer, including in streamed answers.
+
+[![CI](https://github.com/{{OWNER}}/pii-redaction-gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/{{OWNER}}/pii-redaction-gateway/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/)
+
+## Why
+
+Teams want to use LLMs on customer e-mails, tickets and forms, but the Swiss revised Federal Act on Data Protection (revFADP / nLPD) and the GDPR both require data minimisation: do not send personal data you do not need. Most prompts need the *structure* of a message ("refund this IBAN, then e-mail the customer"), not the values. This gateway sits between the application and the model, swaps the values for placeholders such as `<IBAN_1>`, and restores them in the response, so the model never sees them. It knows Swiss formats that generic tools miss: AHV/AVS numbers, CH/LI IBANs and Swiss phone numbering.
+
+## Features
+
+- **Detectors that validate, not just match**: e-mail; phone numbers through Google's libphonenumber metadata (`phonenumbers`: CH, FR, DE, IT and international formats); IBAN with the ISO 13616 mod-97 check (CH, LI and EU/EEA countries); AHV/AVS `756.xxxx.xxxx.xx` with its EAN-13 check digit; payment cards with Luhn, scheme prefix and printed grouping; IPv4/IPv6; dates of birth only when a birth keyword precedes them (fr, de, it, en).
+- **Optional person-name plugin** (off by default): a gazetteer of given names, for example exported from your own customer directory. Its limits are documented below.
+- **Confidence scores and overlap resolution**: every detection has a score; a YAML threshold drops weak ones; overlapping detections are resolved by confidence, then length.
+- **Policy per entity type** in YAML: `pseudonymise` (reversible placeholder), `redact` (irreversible marker) or `block` (HTTP 400 before anything is sent). Default: cards are blocked, everything else is pseudonymised.
+- **Consistent placeholders per request**: the same value gets the same placeholder in every message of a request, also across spellings (`CH93 0076 …` and `CH9300762…` both become `<IBAN_1>`). The mapping lives in memory for the request only and is never logged.
+- **OpenAI-compatible API**: `POST /v1/chat/completions` (JSON and server-sent events), `GET /v1/models` passthrough, `GET /health`. Text content, text content parts and tool-call arguments are pseudonymised; answer text (JSON and SSE) and non-streaming tool-call arguments are restored.
+- **Streaming restoration** that survives placeholders split across chunks (`<PH` + `ONE_1>`), with a bounded hold-back buffer.
+- **Safe proxying**: the upstream URL is fixed by configuration (never taken from the request), client `Authorization` headers are not forwarded, request-size limit, connect/read timeouts, OpenAI-style errors for upstream failures (502/504, 4xx passthrough).
+- **Audit log**: one JSON line per request with entity and action *counts*, outcome, status and duration; never values.
+- **Evaluation tooling**: seeded synthetic corpus in fr_CH, de_CH, it_CH and en with hard negatives, precision/recall/F1 per entity type, proxy-overhead benchmark, end-to-end check through a local LLM.
+- Typed (`mypy --strict`), linted (ruff), tested (pytest, coverage gate at 80 %), non-root Docker image built in CI.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    client["Client or SDK<br/>(OpenAI-compatible)"] -->|"POST /v1/chat/completions"| limits
+    subgraph gateway["pii-redaction-gateway"]
+        limits["Size limit and<br/>request validation"] --> detect["Detectors<br/>email, phone, IBAN, AHV,<br/>card, IP, date of birth"]
+        detect --> resolve["Score threshold and<br/>overlap resolution"]
+        resolve --> policy["Policy<br/>pseudonymise / redact / block"]
+        policy --> mapping[("Placeholder map<br/>this request only")]
+        restore["Restore placeholders<br/>JSON or SSE stream"]
+        mapping --> restore
+    end
+    policy -->|"placeholders only"| upstream["Upstream LLM<br/>Ollama, vLLM or cloud<br/>(fixed by configuration)"]
+    upstream --> restore
+    restore --> client
+    policy -.->|"block"| rejected["HTTP 400<br/>pii_policy_blocked"]
+    gateway -.-> audit["Audit log<br/>counts only"]
+```
+
+A request is read with a size limit and validated. Every message text goes through the detectors (in a worker thread, because detection is CPU-bound). The policy decides per entity type: a `block` match rejects the request before anything is forwarded; otherwise values become placeholders or redaction markers, and the placeholder map stays in memory. The pseudonymised request goes to the configured upstream; its answer (a JSON body or an SSE stream) is restored before it reaches the client. Detection, pseudonymisation and restoration are plain Python modules with no web dependency; the FastAPI layer only orchestrates them.
+
+## Quickstart
+
+Requires [uv](https://docs.astral.sh/uv/) and, for real answers, [Ollama](https://ollama.com/) with a chat model (`ollama pull qwen2.5:7b-instruct`).
+
+```bash
+uv sync --extra eval      # runtime + dev tools + evaluation extra (Faker)
+uv run pytest             # unit tests with coverage gate; no network needed
+
+# Pseudonymise a text locally (no LLM involved)
+uv run pii-gateway redact "Contact anna.muster@example.com, IBAN CH93 0076 2011 6238 5295 7"
+
+# Run the gateway in front of Ollama (default upstream http://localhost:11434/v1)
+uv run pii-gateway serve --port 8080
+```
+
+Any OpenAI-compatible client works by pointing its base URL to `http://localhost:8080/v1`. Configuration uses `PII_GATEWAY_*` environment variables (see [.env.example](.env.example)): upstream URL and optional API key, policy file, gazetteer file, request-size limit and timeouts.
+
+Container: Docker is not installed on the development machine, so these two commands were not run locally; the CI workflow builds the same image, starts it and checks `/health` and the non-root user. The default upstream inside the image is Ollama on the Docker host.
+
+```bash
+docker build -t pii-redaction-gateway .
+docker run --rm -p 8080:8080 --add-host=host.docker.internal:host-gateway pii-redaction-gateway
+```
+
+## Usage examples
+
+The outputs below are copied from local runs against Ollama with `qwen2.5:7b-instruct`. They illustrate behaviour; they are not benchmark results. All personal data shown is fictional (IBAN from the SWIFT registry examples, reserved example domains).
+
+Local redaction (entity counts are printed to stderr):
+
+```text
+$ echo "Contact anna.muster@example.com, IBAN CH93 0076 2011 6238 5295 7, AHV 756.1234.5678.97, Tel. +41 22 123 45 67" | uv run pii-gateway redact
+Contact <EMAIL_1>, IBAN <IBAN_1>, AHV <AHV_1>, Tel. <PHONE_1>
+```
+
+Round trip through the gateway: the model received `<IBAN_1>` and `<EMAIL_1>`, the client gets the real values back.
+
+```text
+$ curl -s localhost:8080/v1/chat/completions -H 'content-type: application/json' -d '{
+    "model": "qwen2.5:7b-instruct", "temperature": 0, "max_tokens": 80,
+    "messages": [{"role": "user", "content": "Write one short sentence confirming that the refund goes to IBAN CH93 0076 2011 6238 5295 7 and that we will e-mail anna.muster@example.com."}]}'
+...
+"content": "The refund will go to IBAN CH93 0076 2011 6238 5295 7 and we will email you at anna.muster@example.com."
+...
+```
+
+Streaming: the model wrote `<PHONE_1>` over several tokens; the gateway held the fragments back (the empty deltas) and released the restored number in one delta.
+
+```text
+delta contents: "call", " me", " on", " ", "", "", "", "+41 79 123 45 67", " or", " write", " to", ...
+```
+
+Block policy (card numbers by default), nothing is sent upstream:
+
+```text
+$ curl -s localhost:8080/v1/chat/completions -H 'content-type: application/json' \
+    -d '{"model": "qwen2.5:7b-instruct", "messages": [{"role": "user", "content": "Charge card 4111 1111 1111 1111"}]}'
+{"error":{"message":"request blocked by the PII policy (CARD x1)","type":"invalid_request_error","param":null,"code":"pii_policy_blocked"}}
+```
+
+Audit log line for the round trip above (abridged): `{"endpoint": "chat.completions", "entities": {"EMAIL": 1, "IBAN": 1}, "actions": {"pseudonymise": 2}, "outcome": "ok", "status": 200, "stream": false, ...}`.
+
+Optional name detection with a gazetteer, and a custom policy:
+
+```bash
+uv run pii-gateway redact --names config/given-names.example.txt "Merci Anna Meier"   # -> Merci <PERSON_1>
+PII_GATEWAY_POLICY_PATH=config/policy.yaml PII_GATEWAY_NAMES_GAZETTEER_PATH=config/given-names.example.txt uv run pii-gateway serve
+```
+
+## Evaluation
+
+`pii-gateway measure` runs three measurements, writes machine-readable results with metadata (date, git commit, hardware string, library versions, model, corpus size and seed, parameters) to `results/*.json`, and renders them below through a tested renderer.
+
+1. **Detection quality** on a seeded synthetic corpus: 4,000 support and operations messages in fr_CH, de_CH, it_CH and en built from templates and Faker names. Values are fictional but valid (AHV and IBAN numbers carry correct check digits, cards pass Luhn, phone numbers are valid in their numbering plan, IPs come from documentation ranges, e-mails use reserved domains), in canonical and hand-typed formats. Hard negatives that look like personal data are included: order numbers, invoice references, timestamps, dates without birth context, amounts, Swiss QR-bill references, version strings, customer numbers. Metrics: exact-span precision, recall and F1 per entity type and micro-averaged, plus a *masked* rate (share of gold values overlapped by any detection, which is what matters for data minimisation), the number of hard negatives flagged, and detection time per message. Person names are reported separately with the opt-in gazetteer in a known-names setting (the gazetteer contains the generator's given names), so that row is an upper bound.
+2. **Gateway overhead**: the same request sent to a fake upstream directly and through the gateway, in-process (httpx `MockTransport` and `ASGITransport`), paired and order-alternated, for a short and a long prompt; p50/p95 of the direct time, the proxied time and the per-pair difference.
+3. **End to end** through a real local model (default `qwen2.5:7b-instruct` on Ollama): a recording transport keeps what actually reached the model. Reported: protected values that reached the LLM in clear, placeholders returned intact by the model, original values present in the restored answer, requests blocked by policy, person names sent in clear (plugin off), latency.
+
+The detectors were developed against seed 13; the reported run uses seed 2026. Treat the detection numbers as an optimistic bound for real text: the corpus is generated with the same knowledge of formats as the detectors. They show that validation and hard-negative filtering work, not how the gateway performs on your data.
+
+```bash
+uv run --extra eval pii-gateway measure --hardware "Apple M4 Pro, 24 GB, macOS"   # full run, a few minutes with Ollama
+uv run --extra eval pii-gateway measure --smoke                                    # tiny run into results/smoke/ (git-ignored)
+uv run --extra eval pii-gateway measure --no-e2e                                   # without an LLM
+uv run pii-gateway render-results                                                  # re-render results/*.json
+```
+
+### Results
 
 <!-- RESULTS:START -->
-Results will be filled in by `uv run --extra eval pii-gateway measure`.
+Results will be filled in by `uv run --extra eval pii-gateway measure --hardware "Apple M4 Pro, 24 GB, macOS"`.
 <!-- RESULTS:END -->
+
+## Design decisions and trade-offs
+
+- **Validation instead of bigger regexes.** A 16-digit order number is not a card unless it passes Luhn, has a scheme prefix and is printed like a card; an IBAN must pass mod-97 for its country length; an AHV number must carry its EAN-13 check digit; a phone number must be valid in a numbering plan. Checksums give high precision without a model, deterministically and cheaply, which is what a proxy in the request path needs.
+- **Placeholders keyed on normalised values, kept only in memory.** `<TYPE_n>` tokens are short enough for a model to copy and easy to find again. Values are normalised before numbering (E.164 phones, compact upper-case IBANs, ISO dates), so two spellings share one placeholder and the model can still reason about "the same account". The map exists only for the duration of the request; dataclasses holding personal data exclude it from `repr`, error messages carry counts, and placeholder-shaped text already present in the input is never reused, so restoration cannot rewrite it.
+- **Streaming restoration with a bounded hold-back.** Only the suffix starting at the last `<` that can still become a placeholder (at most 24 characters) is held; anything else is released immediately, so `a < b` is not delayed. One restorer per choice; held text is flushed with `finish_reason` or before `[DONE]`. The alternative, buffering the whole answer, would defeat streaming.
+- **Ambiguous phone formats are a deliberate precision/recall trade-off.** The evaluation showed that the Italian and German numbering plans accept dates (`07.06.2019`), Unix timestamps and short numbers as valid numbers. Dates, version strings and numbers with fewer than 8 digits are rejected, and a national number that only parses in a *foreign* plan needs a phone keyword nearby to pass the default threshold. Swiss national and all international formats need no keyword.
+- **Fail closed, and never let the request choose the upstream.** The upstream base URL comes from configuration only (no SSRF), `block` rejects before forwarding, client credentials are not passed on, and upstream failures become explicit 502/504 errors instead of partial answers. Gateway authentication and rate limiting are left to the platform in front of it.
+- **Detection off the event loop.** Regexes and libphonenumber are CPU-bound, so pseudonymisation runs in a worker thread; the async loop keeps serving streams while a large prompt is analysed.
+- **Evaluation measures privacy, not only labels.** Besides exact-span F1, the *masked* rate counts a phone number detected as something else as protected, and the end-to-end check inspects what the upstream actually received. Synthetic, seeded data keeps the evaluation reproducible and free of real personal data, at the cost of realism (see above).
+
+## Limitations and next steps
+
+- **Names, addresses and free-text personal data are not covered by default.** The gazetteer plugin only finds listed given names (and surnames after a title or a known given name); it misses unlisted names and can fire on given names that are also ordinary words. Next step: a multilingual NER detector (spaCy or GLiNER) behind the same `Detector` protocol, evaluated on annotated data.
+- **Hand-typed variants beyond the supported ones** (for example IBANs with irregular spacing, obfuscated e-mails such as `name (at) example.com`) are missed.
+- **Models can alter placeholders** (reformat, translate or drop them); those values are not restored. Possible mitigations: an optional system hint, tolerant matching, a retry.
+- **Streaming tool-call arguments are forwarded with placeholders** (non-streaming tool calls are restored); image and audio parts are passed through unchanged; only chat completions are proxied (no `/v1/completions`, `/v1/embeddings` or Responses API yet).
+- **Not production-hardened on its own**: no authentication, rate limiting, TLS or multi-tenant policies; the audit log goes to standard logging. Run it behind an API gateway and ship the audit stream to your SIEM.
+- **The synthetic corpus is an upper bound.** Before relying on the numbers, evaluate on a sample of your own messages, annotated under your data-protection rules.
+
+## Project structure
+
+```text
+src/pii_gateway/
+  checksums.py        Luhn, IBAN mod-97, EAN-13 (AHV)
+  detectors/          one module per entity type + Detector protocol
+  analyzer.py         runs detectors, threshold, overlap resolution
+  policy.py           YAML policy: pseudonymise | redact | block
+  pseudonymiser.py    per-request placeholders and restore map
+  placeholders.py     placeholder syntax, restoration, streaming restorer
+  gateway/            FastAPI app, upstream client, SSE relay, errors, audit
+  evaluation/         corpus, metrics, latency, end-to-end, renderer, runner
+  cli.py              serve | redact | measure | render-results
+config/               example policy and gazetteer
+tests/                unit tests (detectors, gateway, streaming, evaluation, CLI)
+                      and one Ollama integration test (deselected by default)
+```
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).
+
+## About
+
+Author: Khalil Cheibi. Developed with AI pair-programming (Claude Code); all code is tested and every result is reproducible from this repository.
