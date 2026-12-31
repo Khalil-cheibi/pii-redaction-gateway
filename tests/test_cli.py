@@ -1,0 +1,94 @@
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from pii_gateway import cli
+from pii_gateway.evaluation.render import RESULTS_END, RESULTS_START
+
+runner = CliRunner()
+
+
+def test_redact_argument_prints_placeholders_and_counts() -> None:
+    result = runner.invoke(cli.app, ["redact", "Write to anna.muster@example.com"])
+    assert result.exit_code == 0
+    assert result.stdout.strip() == "Write to <EMAIL_1>"
+    assert "EMAIL" in result.stderr
+
+
+def test_redact_reads_stdin_and_applies_a_policy_file(tmp_path: Path) -> None:
+    policy = tmp_path / "policy.yaml"
+    policy.write_text("entities:\n  IP: redact\n", encoding="utf-8")
+    result = runner.invoke(cli.app, ["redact", "--policy", str(policy)], input="from 192.0.2.17")
+    assert result.exit_code == 0
+    assert result.stdout.strip() == "from <IP_REDACTED>"
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (["redact", "card 4111 1111 1111 1111"], "blocked"),
+        (["redact", "--policy", "missing.yaml", "hi"], "cannot read"),
+    ],
+)
+def test_redact_errors_exit_with_code_2(arguments: list[str], message: str) -> None:
+    result = runner.invoke(cli.app, arguments)
+    assert result.exit_code == 2
+    assert message in result.stderr
+
+
+def test_serve_builds_the_app_and_starts_uvicorn(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+    monkeypatch.setattr("uvicorn.run", lambda app, **kwargs: calls.append(kwargs))
+    result = runner.invoke(cli.app, ["serve", "--port", "9999"])
+    assert result.exit_code == 0
+    assert calls == [{"host": "127.0.0.1", "port": 9999, "log_level": "info"}]
+
+
+def test_serve_fails_fast_on_bad_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PII_GATEWAY_POLICY_PATH", "does-not-exist.yaml")
+    result = runner.invoke(cli.app, ["serve"])
+    assert result.exit_code == 2
+    assert "cannot read policy file" in result.stderr
+
+
+def test_measure_smoke_writes_results_and_a_readme_preview(tmp_path: Path) -> None:
+    readme = tmp_path / "README.md"
+    readme.write_text(f"# x\n{RESULTS_START}\npending\n{RESULTS_END}\n", encoding="utf-8")
+    out = tmp_path / "out"
+    result = runner.invoke(
+        cli.app,
+        ["measure", "--smoke", "--no-e2e", "--samples", "40", "--output-dir", str(out),
+         "--readme", str(readme), "--hardware", "test box"],
+    )  # fmt: skip
+    assert result.exit_code == 0, result.output
+    assert {p.name for p in out.iterdir()} == {
+        "detection.json",
+        "latency.json",
+        "README.preview.md",
+    }
+    assert "pending" in readme.read_text(encoding="utf-8")
+    preview = (out / "README.preview.md").read_text(encoding="utf-8")
+    assert "Detection quality" in preview
+    assert "test box" in preview
+
+
+def test_render_results_updates_the_readme_and_reports_missing_files(tmp_path: Path) -> None:
+    readme = tmp_path / "README.md"
+    readme.write_text(f"{RESULTS_START}\npending\n{RESULTS_END}\n", encoding="utf-8")
+    missing = runner.invoke(
+        cli.app, ["render-results", "--results-dir", str(tmp_path), "--readme", str(readme)]
+    )
+    assert missing.exit_code == 2
+
+    out = tmp_path / "out"
+    runner.invoke(
+        cli.app,
+        ["measure", "--smoke", "--no-e2e", "--samples", "20", "--output-dir", str(out),
+         "--readme", str(readme)],
+    )  # fmt: skip
+    rendered = runner.invoke(
+        cli.app, ["render-results", "--results-dir", str(out), "--readme", str(readme)]
+    )
+    assert rendered.exit_code == 0
+    assert "Gateway overhead" in readme.read_text(encoding="utf-8")

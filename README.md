@@ -1,3 +1,7 @@
 # pii-redaction-gateway
 
-Work in progress.
+## Results
+
+<!-- RESULTS:START -->
+Results will be filled in by `uv run --extra eval pii-gateway measure`.
+<!-- RESULTS:END -->

@@ -1,0 +1,143 @@
+"""Renders result JSON files into the README, between the results markers."""
+
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+from pii_gateway.evaluation.results import read_json
+
+RESULTS_START = "<!-- RESULTS:START -->"
+RESULTS_END = "<!-- RESULTS:END -->"
+RESULT_FILES = ("detection.json", "latency.json", "e2e.json")
+
+
+def replace_between_markers(document: str, block: str) -> str:
+    """Replace what lies between the two markers; both must appear once, in order."""
+    if document.count(RESULTS_START) != 1 or document.count(RESULTS_END) != 1:
+        msg = "the document must contain each results marker exactly once"
+        raise ValueError(msg)
+    start = document.index(RESULTS_START) + len(RESULTS_START)
+    end = document.index(RESULTS_END)
+    if end < start:
+        msg = "the results end marker comes before the start marker"
+        raise ValueError(msg)
+    return f"{document[:start]}\n{block.strip()}\n{document[end:]}"
+
+
+def render_results(results_dir: Path) -> str:
+    """Markdown for every result file present in ``results_dir``."""
+    sections = []
+    payloads = {name: read_json(results_dir / name) for name in RESULT_FILES}
+    if (detection := payloads["detection.json"]) is not None:
+        sections.append(render_detection(detection))
+    if (latency := payloads["latency.json"]) is not None:
+        sections.append(render_latency(latency))
+    if (e2e := payloads["e2e.json"]) is not None:
+        sections.append(render_e2e(e2e))
+    if not sections:
+        msg = f"no result files found in {results_dir.name!r}"
+        raise FileNotFoundError(msg)
+    first = next(p for p in payloads.values() if p is not None)
+    sections.append(render_metadata(first["metadata"]))
+    return "\n\n".join(sections)
+
+
+def _pct(value: float) -> str:
+    return f"{value * 100:.1f} %"
+
+
+def _row(label: str, counts: Mapping[str, Any]) -> str:
+    return (
+        f"| {label} | {counts['support']} | {counts['precision']:.3f} | {counts['recall']:.3f} "
+        f"| {counts['f1']:.3f} | {_pct(counts['masked_rate'])} |"
+    )
+
+
+def render_detection(payload: Mapping[str, Any]) -> str:
+    params = payload["metadata"]["parameters"]
+    results = payload["results"]
+    lines = [
+        f"**Detection quality** on the synthetic corpus ({params['samples']} samples, "
+        f"seed {params['seed']}, {', '.join(params['locales'])}; default detectors, "
+        f"min score {params['min_score']}). Exact span match; *Masked* = gold values "
+        "overlapped by any detection.",
+        "",
+        "| Entity | Support | Precision | Recall | F1 | Masked |",
+        "|---|---:|---:|---:|---:|---:|",
+    ]
+    lines += [_row(label, counts) for label, counts in results["default"]["per_type"].items()]
+    lines.append(_row("**Overall (micro)**", results["default"]["overall"]))
+    if person := results.get("names_gazetteer", {}).get("per_type", {}).get("PERSON"):
+        lines.append(_row("PERSON (opt-in gazetteer, known-names setting)", person))
+    negatives = results["default"]["hard_negatives"]
+    flagged = sum(item["flagged"] for item in negatives.values())
+    total = sum(item["total"] for item in negatives.values())
+    details = ", ".join(
+        f"{kind} {item['flagged']}/{item['total']}" for kind, item in negatives.items()
+    )
+    latency = results["default"]["analysis_latency_ms"]
+    lines += [
+        "",
+        f"Hard negatives flagged as personal data: {flagged} of {total} ({details}).",
+        f"Detection time per sample: p50 {latency['p50']} ms, p95 {latency['p95']} ms.",
+    ]
+    return "\n".join(lines)
+
+
+def render_latency(payload: Mapping[str, Any]) -> str:
+    lines = [
+        "**Gateway overhead** (in-process, fake upstream that answers instantly; "
+        "paired requests, so the difference is the gateway's own work).",
+        "",
+        "| Prompt | Characters | Requests | Direct p50 / p95 | Through gateway p50 / p95 "
+        "| Overhead p50 / p95 |",
+        "|---|---:|---:|---:|---:|---:|",
+    ]
+    for item in payload["results"]["overhead"]:
+        direct, proxied, overhead = item["direct_ms"], item["gateway_ms"], item["overhead_ms"]
+        lines.append(
+            f"| {item['label']} | {item['prompt_chars']} | {item['requests']} "
+            f"| {direct['p50']} / {direct['p95']} ms | {proxied['p50']} / {proxied['p95']} ms "
+            f"| {overhead['p50']} / {overhead['p95']} ms |"
+        )
+    return "\n".join(lines)
+
+
+def render_e2e(payload: Mapping[str, Any]) -> str:
+    params, results = payload["metadata"]["parameters"], payload["results"]
+    sent, returned = results["placeholders_sent"], results["placeholders_returned_intact"]
+    return "\n".join(
+        [
+            f"**End to end** through `{params['model']}` ({results['prompts']} prompts, "
+            "temperature 0, non-streaming).",
+            "",
+            "| Metric | Value |",
+            "|---|---:|",
+            f"| Answered / blocked by policy / failed | {results['answered']} / "
+            f"{results['blocked_by_policy']} / {results['failed']} |",
+            f"| Protected values that reached the LLM in clear | {results['leaked_values']} of "
+            f"{results['protected_values']} |",
+            f"| Placeholders returned intact by the model | {returned} of {sent} "
+            f"({_pct(results['placeholder_fidelity'])}) |",
+            f"| Original values present in the restored answer | "
+            f"{results['values_restored_in_answer']} of {results['protected_values']} |",
+            f"| Person names sent in clear (name plugin off) | {results['names_sent_in_clear']} |",
+            f"| Latency p50 / p95 (gateway + LLM) | {results['latency_ms']['p50']} / "
+            f"{results['latency_ms']['p95']} ms |",
+        ]
+    )
+
+
+def render_metadata(metadata: Mapping[str, Any]) -> str:
+    return (
+        f"_Measured {metadata['date']} on {metadata['hardware']} ({metadata['platform']}, "
+        f"Python {metadata['python']}), commit `{metadata['git_commit']}`._"
+    )
+
+
+def render_into(readme: Path, results_dir: Path, target: Path | None = None) -> Path:
+    """Write ``readme`` with the rendered results to ``target`` (default: in place)."""
+    document = readme.read_text(encoding="utf-8")
+    output = target or readme
+    output.write_text(replace_between_markers(document, render_results(results_dir)), "utf-8")
+    return output
