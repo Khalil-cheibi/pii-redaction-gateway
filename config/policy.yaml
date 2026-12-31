@@ -1,0 +1,23 @@
+# Redaction policy: what the gateway does with each kind of personal data.
+#
+#   pseudonymise  replace with a placeholder such as <EMAIL_1>; restored in the response
+#   redact        replace with a marker such as <IP_REDACTED>; never restored
+#   block         reject the whole request with HTTP 400 before anything is sent upstream
+#
+# Use it with:  PII_GATEWAY_POLICY_PATH=config/policy.yaml
+# Without a policy file the gateway uses exactly these defaults.
+
+default_action: pseudonymise
+
+# Detections with a lower confidence score are ignored (see README, "Confidence scores").
+min_score: 0.5
+
+entities:
+  EMAIL: pseudonymise
+  PHONE: pseudonymise
+  IBAN: pseudonymise
+  AHV: pseudonymise
+  CARD: block # card numbers should never reach an LLM (PCI DSS scope)
+  IP: pseudonymise
+  DOB: pseudonymise
+  PERSON: pseudonymise # only used when the optional name detector is enabled
