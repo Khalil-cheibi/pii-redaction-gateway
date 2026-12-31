@@ -33,6 +33,7 @@ def test_finds_luhn_valid_cards_of_known_schemes(
         "Order 1234 5678 9012 3452",  # Luhn-valid but no known card scheme
         "Ref 41111111111111112024",  # 22 digits: too long for a card
         "QR 21 00000 00003 13947 14300 09017",
+        "QR 65 41995 33109 61428 91860 93728",  # groups of five: a QR-bill reference
     ],
 )
 def test_rejects_invalid_or_unknown_numbers(found: Found, text: str) -> None:

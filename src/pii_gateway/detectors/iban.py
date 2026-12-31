@@ -8,8 +8,10 @@ from pii_gateway.checksums import IBAN_LENGTHS, iban_is_valid
 from pii_gateway.entities import Detection, EntityType
 
 _SCORE: Final = 0.99
-# Country code, check digits, then 10-30 alphanumerics optionally separated by single spaces.
-_CANDIDATE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{2}\d{2}(?: ?[A-Za-z0-9]){10,30}")
+# Country code, check digits, then 10-30 alphanumerics, optionally separated by single
+# spaces (print format) or dashes (hand-typed).
+_CANDIDATE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{2}\d{2}(?:[ -]?[A-Za-z0-9]){10,30}")
+_SEPARATORS = re.compile(r"[ -]")
 
 
 class IbanDetector:
@@ -37,7 +39,7 @@ class IbanDetector:
         if absolute_end < len(text) and text[absolute_end].isalnum():
             return None
         surface = candidate[:end]
-        compact = surface.replace(" ", "").upper()
+        compact = _SEPARATORS.sub("", surface).upper()
         if not iban_is_valid(compact):
             return None
         return Detection(

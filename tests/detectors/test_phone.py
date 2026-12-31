@@ -29,13 +29,28 @@ def test_finds_swiss_and_neighbouring_formats(found: Found, text: str, expected:
     "text",
     [
         "Logged at 2024-03-15 14:32:10 by the scheduler",
-        "Unix time 1710513130",
-        "QR reference 21 00000 00003 13947 14300 09017",
         "Invoice RE-2024-00917 dated 15.03.2024",
+        "Login on 08.06.2025 06:18 from the office",
+        "Deployed version 16.4.7.0 yesterday",
+        "Amount CHF 13'168.88",
     ],
 )
-def test_ignores_timestamps_and_references(found: Found, text: str) -> None:
+def test_ignores_dates_versions_and_amounts(found: Found, text: str) -> None:
     assert found(PhoneDetector(), text) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Unix time 1710513130", "QR reference 63 23725 18681 16996 07419 44317"],
+)
+def test_foreign_national_shapes_without_keyword_stay_below_threshold(text: str) -> None:
+    assert all(d.score < 0.5 for d in PhoneDetector().detect(text))
+
+
+def test_foreign_national_number_with_a_keyword_passes_the_threshold() -> None:
+    [bare] = PhoneDetector().detect("see 0176 0205884")
+    [keyword] = PhoneDetector().detect("Handy 0176 0205884")
+    assert bare.score < 0.5 <= keyword.score
 
 
 def test_same_number_in_two_formats_shares_the_normalised_form() -> None:

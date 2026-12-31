@@ -14,6 +14,7 @@ _CONTEXT_BOOST: Final = 0.09
 _CONTEXT_WINDOW: Final = 32
 _MIN_DIGITS: Final = 13
 _MAX_DIGITS: Final = 19
+_GROUP: Final = 4
 _CANDIDATE = re.compile(r"(?<![\d-])\d(?:[ -]?\d){12,18}(?!\d)")
 _SEPARATOR = re.compile(r"[ -]")
 _CONTEXT = keyword_pattern(
@@ -54,6 +55,16 @@ def card_scheme(digits: str) -> str | None:
     return next((scheme.name for scheme in _SCHEMES if scheme.matches(digits)), None)
 
 
+def _card_grouping(sizes: list[int]) -> bool:
+    """Printed cards use groups of four (Amex/Diners: 4-6-5 / 4-6-4); Swiss QR-bill
+    references use groups of five, which is how most false positives would look."""
+    if len(sizes) == 1:
+        return True
+    if sizes in ([4, 6, 5], [4, 6, 4]):
+        return True
+    return all(size == _GROUP for size in sizes[:-1]) and 1 <= sizes[-1] <= _GROUP
+
+
 class CardDetector:
     name = "card"
 
@@ -73,6 +84,8 @@ class CardDetector:
         for count in range(len(groups), 0, -1):
             digits = "".join(groups[:count])
             if not _MIN_DIGITS <= len(digits) <= _MAX_DIGITS or card_scheme(digits) is None:
+                continue
+            if not _card_grouping([len(group) for group in groups[:count]]):
                 continue
             surface_length = sum(len(group) for group in groups[:count]) + count - 1
             return self._detection(text, start, candidate[:surface_length], digits)
