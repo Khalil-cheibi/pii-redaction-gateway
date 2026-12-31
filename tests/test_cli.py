@@ -26,6 +26,23 @@ def test_redact_reads_stdin_and_applies_a_policy_file(tmp_path: Path) -> None:
     assert result.stdout == "from <IP_REDACTED>\n"  # no extra blank line after piped input
 
 
+def test_redact_uses_the_environment_policy_unless_an_option_overrides_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    redact_ip = tmp_path / "redact-ip.yaml"
+    redact_ip.write_text("entities:\n  IP: redact\n", encoding="utf-8")
+    block_ip = tmp_path / "block-ip.yaml"
+    block_ip.write_text("entities:\n  IP: block\n", encoding="utf-8")
+    monkeypatch.setenv("PII_GATEWAY_POLICY_PATH", str(redact_ip))
+
+    from_environment = runner.invoke(cli.app, ["redact", "from 192.0.2.17"])
+    from_option = runner.invoke(cli.app, ["redact", "--policy", str(block_ip), "from 192.0.2.17"])
+
+    assert from_environment.stdout == "from <IP_REDACTED>\n"
+    assert from_option.exit_code == 2
+    assert "blocked" in from_option.stderr
+
+
 def test_tracebacks_never_show_local_variables() -> None:
     # Locals of ``redact`` hold the text being protected.
     assert cli.app.pretty_exceptions_show_locals is False

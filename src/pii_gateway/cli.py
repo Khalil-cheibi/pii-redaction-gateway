@@ -65,6 +65,12 @@ def _load_settings(build: Callable[[], Settings] = Settings) -> Settings:
         raise _fail(f"invalid settings: {describe_validation_error(error)}") from error
 
 
+def _with_files(policy: Path | None, names: Path | None) -> Settings:
+    """Environment settings; files given on the command line take precedence."""
+    overrides = {"policy_path": policy, "names_gazetteer_path": names}
+    return Settings().model_copy(update={k: v for k, v in overrides.items() if v is not None})
+
+
 @contextmanager
 def _quiet(logger_names: Iterable[str]) -> Iterator[None]:
     """Silence per-request loggers for the duration of a measurement, then restore them."""
@@ -104,14 +110,19 @@ def serve(
 @app.command()
 def redact(
     text: Annotated[str | None, typer.Argument(help="Text to redact (default: stdin).")] = None,
-    policy: Annotated[Path | None, typer.Option(help="YAML policy file.")] = None,
-    names: Annotated[Path | None, typer.Option(help="Gazetteer of given names.")] = None,
+    policy: Annotated[
+        Path | None, typer.Option(help="YAML policy file (default: PII_GATEWAY_POLICY_PATH).")
+    ] = None,
+    names: Annotated[
+        Path | None,
+        typer.Option(help="Gazetteer of given names (default: PII_GATEWAY_NAMES_GAZETTEER_PATH)."),
+    ] = None,
 ) -> None:
     """Pseudonymise a text locally and print it; entity counts go to stderr."""
     from pii_gateway.factory import build_pseudonymiser
 
     source = text if text is not None else sys.stdin.read()
-    settings = _load_settings(lambda: Settings(policy_path=policy, names_gazetteer_path=names))
+    settings = _load_settings(lambda: _with_files(policy, names))
     try:
         batch = build_pseudonymiser(settings).pseudonymise([source])
     except (ConfigurationError, BlockedByPolicyError) as error:
@@ -131,7 +142,9 @@ def measure(
         str, typer.Option(envvar="PII_GATEWAY_HARDWARE", help="Hardware description.")
     ] = "unspecified",
     seed: Annotated[int, typer.Option(help="Corpus seed (development used 13).")] = 2026,
-    samples: Annotated[int | None, typer.Option(min=1, help="Corpus size.")] = None,
+    samples: Annotated[
+        int | None, typer.Option(min=1, help="Corpus size (default: 4000, 200 with --smoke).")
+    ] = None,
     e2e: Annotated[bool, typer.Option(help="Run the end-to-end check through the LLM.")] = True,
     model: Annotated[
         str, typer.Option(envvar="PII_GATEWAY_EVAL_MODEL", help="Model for the end-to-end check.")
@@ -139,7 +152,10 @@ def measure(
     llm_base_url: Annotated[
         str, typer.Option(envvar="PII_GATEWAY_EVAL_BASE_URL", help="OpenAI-compatible base URL.")
     ] = _DEFAULT_LLM_URL,
-    output_dir: Annotated[Path | None, typer.Option(help="Where to write results JSON.")] = None,
+    output_dir: Annotated[
+        Path | None,
+        typer.Option(help="Where to write results JSON (default: results/, results/smoke/)."),
+    ] = None,
     readme: Annotated[Path, typer.Option(help="README with the results markers.")] = Path(
         "README.md"
     ),
