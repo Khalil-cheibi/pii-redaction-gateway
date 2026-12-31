@@ -4,6 +4,7 @@ import logging
 import sys
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 
@@ -32,6 +33,17 @@ _DEFAULT_MODEL = "qwen2.5:7b-instruct"
 _DEFAULT_LLM_URL = "http://localhost:11434/v1"
 _SMOKE_DIR = Path("results/smoke")
 _COUNTS_TITLE = "Detected personal data"
+_MAX_PORT = 65535
+
+
+class LogLevel(StrEnum):
+    """Levels understood by both ``logging`` and uvicorn."""
+
+    CRITICAL = "critical"
+    ERROR = "error"
+    WARNING = "warning"
+    INFO = "info"
+    DEBUG = "debug"
 
 
 def _configure_logging(level: str) -> None:
@@ -70,21 +82,23 @@ def _quiet(logger_names: Iterable[str]) -> Iterator[None]:
 @app.command()
 def serve(
     host: Annotated[str, typer.Option(help="Interface to bind.")] = "127.0.0.1",
-    port: Annotated[int, typer.Option(help="Port to listen on.")] = 8080,
-    log_level: Annotated[str, typer.Option(help="Logging level.")] = "info",
+    port: Annotated[int, typer.Option(min=1, max=_MAX_PORT, help="Port to listen on.")] = 8080,
+    log_level: Annotated[
+        LogLevel, typer.Option(case_sensitive=False, help="Logging level.")
+    ] = LogLevel.INFO,
 ) -> None:
     """Run the gateway. Configure it with PII_GATEWAY_* environment variables."""
     import uvicorn
 
     from pii_gateway.gateway.app import create_app
 
-    _configure_logging(log_level)
+    _configure_logging(log_level.value)
     settings = _load_settings()
     try:
         application = create_app(settings)
     except ConfigurationError as error:
         raise _fail(str(error)) from error
-    uvicorn.run(application, host=host, port=port, log_level=log_level.lower())
+    uvicorn.run(application, host=host, port=port, log_level=log_level.value)
 
 
 @app.command()
@@ -117,7 +131,7 @@ def measure(
         str, typer.Option(envvar="PII_GATEWAY_HARDWARE", help="Hardware description.")
     ] = "unspecified",
     seed: Annotated[int, typer.Option(help="Corpus seed (development used 13).")] = 2026,
-    samples: Annotated[int | None, typer.Option(help="Corpus size.")] = None,
+    samples: Annotated[int | None, typer.Option(min=1, help="Corpus size.")] = None,
     e2e: Annotated[bool, typer.Option(help="Run the end-to-end check through the LLM.")] = True,
     model: Annotated[
         str, typer.Option(envvar="PII_GATEWAY_EVAL_MODEL", help="Model for the end-to-end check.")
@@ -136,12 +150,12 @@ def measure(
     except ImportError as error:
         raise _fail("install the evaluation extra: uv sync --extra eval") from error
 
-    _configure_logging("info")
+    _configure_logging(LogLevel.INFO.value)
     results_dir = output_dir or (_SMOKE_DIR if smoke else Path("results"))
     options = MeasureOptions(
         hardware=hardware,
         seed=seed,
-        samples=samples or (200 if smoke else 4000),
+        samples=samples if samples is not None else (200 if smoke else 4000),
         latency_requests=20 if smoke else 500,
         e2e_prompts=2 if smoke else 40,
         run_e2e=e2e,

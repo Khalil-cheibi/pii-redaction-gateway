@@ -64,6 +64,35 @@ def test_serve_builds_the_app_and_starts_uvicorn(monkeypatch: pytest.MonkeyPatch
     assert calls == [{"host": "127.0.0.1", "port": 9999, "log_level": "info"}]
 
 
+def test_serve_accepts_a_log_level_in_any_case(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+    monkeypatch.setattr("uvicorn.run", lambda app, **kwargs: calls.append(kwargs))
+    result = runner.invoke(cli.app, ["serve", "--log-level", "WARNING"])
+    assert result.exit_code == 0
+    assert calls == [{"host": "127.0.0.1", "port": 8080, "log_level": "warning"}]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "option"),
+    [
+        (["serve", "--log-level", "loud"], "--log-level"),
+        (["serve", "--port", "70000"], "--port"),
+        (["serve", "--port", "0"], "--port"),
+        (["measure", "--smoke", "--no-e2e", "--samples", "0"], "--samples"),
+        (["measure", "--smoke", "--no-e2e", "--samples", "-5"], "--samples"),
+    ],
+)
+def test_out_of_range_options_are_rejected_before_anything_runs(
+    monkeypatch: pytest.MonkeyPatch, arguments: list[str], option: str
+) -> None:
+    calls = []
+    monkeypatch.setattr("uvicorn.run", lambda app, **kwargs: calls.append(kwargs))
+    result = runner.invoke(cli.app, arguments)
+    assert result.exit_code == 2
+    assert option in result.stderr
+    assert calls == []
+
+
 def test_serve_fails_fast_on_bad_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PII_GATEWAY_POLICY_PATH", "does-not-exist.yaml")
     result = runner.invoke(cli.app, ["serve"])
