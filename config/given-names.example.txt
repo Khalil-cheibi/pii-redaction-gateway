@@ -1,0 +1,19 @@
+# Example gazetteer for the optional person-name detector: one given name per line.
+# In practice, export the given names of your own customer or employee directory.
+Anna
+Andrea
+Chiara
+Daniel
+Elena
+Jean-Luc
+Laura
+Luca
+Lukas
+Marco
+Maria
+Marie
+Nicolas
+Peter
+Sandra
+Sophie
+Thomas
