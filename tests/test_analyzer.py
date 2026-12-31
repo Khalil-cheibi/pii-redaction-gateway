@@ -35,6 +35,10 @@ def test_longer_span_wins_when_scores_tie() -> None:
     assert resolve_overlaps([short, long]) == (long,)
 
 
+def test_no_detection_resolves_to_nothing() -> None:
+    assert resolve_overlaps([]) == ()
+
+
 def test_disjoint_and_adjacent_spans_are_all_kept_in_text_order() -> None:
     first = _detection(EntityType.EMAIL, 0, 5, 0.95)
     second = _detection(EntityType.IP, 5, 9, 0.6)
