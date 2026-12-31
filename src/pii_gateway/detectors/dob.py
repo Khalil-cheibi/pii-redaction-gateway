@@ -58,7 +58,9 @@ class DateOfBirthDetector:
     name = "dob"
 
     def __init__(self, max_year: int | None = None) -> None:
-        self._max_year = max_year if max_year is not None else date.today().year
+        # None: the current year, read at detection time so that a gateway running
+        # across New Year accepts birth dates of the new year.
+        self._max_year = max_year
 
     def detect(self, text: str) -> Iterator[Detection]:
         for match in _DATE.finditer(text):
@@ -98,4 +100,5 @@ class DateOfBirthDetector:
             parsed = date(int(year), int(month), int(day))
         except ValueError:
             return None
-        return parsed if MIN_YEAR <= parsed.year <= self._max_year else None
+        latest = self._max_year if self._max_year is not None else date.today().year
+        return parsed if MIN_YEAR <= parsed.year <= latest else None

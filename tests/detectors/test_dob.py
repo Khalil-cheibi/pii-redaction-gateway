@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from datetime import date
 
 import pytest
 
@@ -47,3 +48,18 @@ def test_context_must_be_close_to_the_date(found: Found) -> None:
 def test_normalises_to_iso_date() -> None:
     [detection] = DateOfBirthDetector(max_year=2026).detect("geboren am 7. März 1960")
     assert detection.normalised == "1960-03-07"
+
+
+def test_default_latest_year_follows_the_calendar_of_a_long_running_process(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    detector = DateOfBirthDetector()  # created before the new year, as in a running gateway
+
+    class _NewYearsDay(date):
+        @classmethod
+        def today(cls) -> "_NewYearsDay":
+            return cls(2041, 1, 1)
+
+    monkeypatch.setattr("pii_gateway.detectors.dob.date", _NewYearsDay)
+    assert [d.text for d in detector.detect("née le 01.01.2041")] == ["01.01.2041"]
+    assert list(detector.detect("née le 01.01.2042")) == []
