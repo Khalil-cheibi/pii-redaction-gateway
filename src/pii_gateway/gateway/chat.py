@@ -88,7 +88,7 @@ def _message_texts(message: Json) -> Iterator[str]:
         yield content
     elif isinstance(content, list):
         yield from (part["text"] for part in content if _is_text_part(part))
-    for call in message.get("tool_calls") or []:
+    for call in _tool_calls(message):
         if (arguments := _arguments(call)) is not None:
             yield arguments
 
@@ -102,9 +102,14 @@ def _rewrite_message(message: Json, texts: Iterator[str]) -> Json:
         rewritten["content"] = [
             {**part, "text": next(texts)} if _is_text_part(part) else part for part in content
         ]
-    if message.get("tool_calls"):
-        rewritten["tool_calls"] = [_rewrite_call(call, texts) for call in message["tool_calls"]]
+    if calls := _tool_calls(message):
+        rewritten["tool_calls"] = [_rewrite_call(call, texts) for call in calls]
     return rewritten
+
+
+def _tool_calls(message: Json) -> list[Any]:
+    calls = message.get("tool_calls")
+    return calls if isinstance(calls, list) else []
 
 
 def _rewrite_call(call: Any, texts: Iterator[str]) -> Any:

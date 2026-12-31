@@ -215,3 +215,21 @@ def test_audit_keeps_model_and_counts_when_a_later_stage_fails(
         ("upstream_error", 502, "test-model", {"EMAIL": 1, "IBAN": 1}),
         ("blocked", 400, "test-model", {"CARD": 1}),
     ]
+
+
+def test_unexpected_message_shapes_are_forwarded_unchanged(gateway: Gateway) -> None:
+    client, upstream = gateway()
+    body = {
+        "model": "m",
+        "messages": [
+            {"role": "assistant", "content": None, "tool_calls": {"not": "a list"}},
+            {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "x"}}]},
+            {"role": "user", "content": f"mail {EMAIL}"},
+        ],
+    }
+    response = client.post("/v1/chat/completions", json=body)
+    sent = upstream.bodies[0]["messages"]
+    assert sent[0]["tool_calls"] == {"not": "a list"}
+    assert sent[1] == body["messages"][1]
+    assert sent[2]["content"] == "mail <EMAIL_1>"
+    assert response.status_code == 200
