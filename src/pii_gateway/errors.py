@@ -1,6 +1,7 @@
 """Exception hierarchy. Messages never contain the personal data being protected."""
 
 from collections.abc import Mapping
+from typing import Final
 
 from pydantic import ValidationError
 
@@ -62,9 +63,21 @@ class UpstreamProtocolError(UpstreamError):
 class UpstreamStatusError(UpstreamError):
     """The upstream answered with an HTTP error status."""
 
+    # Client credentials are never forwarded: these refusals concern the gateway's own.
+    CREDENTIAL_REFUSALS: Final = frozenset({401, 403, 407})
+
     def __init__(self, status_code: int, message: str) -> None:
         self.status_code = status_code
         super().__init__(message)
+
+    @property
+    def refuses_gateway_credentials(self) -> bool:
+        return self.status_code in self.CREDENTIAL_REFUSALS
+
+    @property
+    def is_client_mistake(self) -> bool:
+        """A 4xx caused by the request itself (unknown model, bad parameter)."""
+        return 400 <= self.status_code < 500 and not self.refuses_gateway_credentials
 
 
 class MeasurementError(PiiGatewayError):

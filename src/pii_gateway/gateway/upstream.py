@@ -1,6 +1,7 @@
 """HTTP client for the upstream OpenAI-compatible server, with explicit error mapping."""
 
 import json
+import logging
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any, Final
@@ -15,7 +16,9 @@ from pii_gateway.errors import (
     UpstreamUnavailableError,
 )
 
+LOGGER = logging.getLogger(__name__)
 _MAX_ERROR_MESSAGE: Final = 300
+_CREDENTIALS_REFUSED: Final = "the upstream LLM server refused the gateway's credentials"
 
 
 class UpstreamClient:
@@ -95,9 +98,14 @@ def _mapped_transport_errors() -> Iterator[None]:
 
 
 def _checked(response: httpx.Response) -> httpx.Response:
-    if response.is_error:
-        raise UpstreamStatusError(response.status_code, _error_message(response))
-    return response
+    if not response.is_error:
+        return response
+    error = UpstreamStatusError(response.status_code, _error_message(response))
+    if error.refuses_gateway_credentials:
+        # The upstream's explanation can quote part of the key: operators only.
+        LOGGER.warning("%s (HTTP %d): %s", _CREDENTIALS_REFUSED, error.status_code, error)
+        raise UpstreamStatusError(error.status_code, _CREDENTIALS_REFUSED) from error
+    raise error
 
 
 def _error_message(response: httpx.Response) -> str:

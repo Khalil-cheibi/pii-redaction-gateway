@@ -2,7 +2,6 @@
 
 from typing import Final
 
-import httpx
 from fastapi.responses import JSONResponse
 
 from pii_gateway.errors import (
@@ -51,10 +50,9 @@ def error_payload(message: str, error_type: str, code: str) -> dict[str, object]
 def classify(error: PiiGatewayError) -> tuple[int, str, str, str]:
     """Return (HTTP status, error type, code, audit outcome) for an error."""
     if isinstance(error, UpstreamStatusError):
-        # Client mistakes reported by the upstream (unknown model, bad parameter) keep their
-        # status; upstream failures become 502 Bad Gateway.
-        client_error = httpx.codes.is_client_error(error.status_code)
-        status = error.status_code if client_error else _BAD_GATEWAY
+        # Client mistakes reported by the upstream keep their status; upstream failures and
+        # refusals of the gateway's own credentials become 502 Bad Gateway.
+        status = error.status_code if error.is_client_mistake else _BAD_GATEWAY
         return status, _UPSTREAM_ERROR, f"upstream_http_{error.status_code}", "upstream_error"
     for error_class, status, error_type, code, outcome in _MAPPING:
         if isinstance(error, error_class):

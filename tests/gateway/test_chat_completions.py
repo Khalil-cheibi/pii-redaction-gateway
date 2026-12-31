@@ -161,6 +161,23 @@ def test_upstream_errors_are_mapped(
     assert response.json()["error"]["code"] == code
 
 
+@pytest.mark.parametrize("upstream_status", [401, 403, 407])
+def test_upstream_refusing_the_gateway_credentials_is_a_bad_gateway(
+    gateway: Gateway, upstream_status: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    # The client's own credentials are never forwarded, so this is the gateway's
+    # configuration: a 401 would make OpenAI SDKs blame the client's key, and the
+    # upstream's message can quote part of the gateway's key.
+    refusal = {"error": {"message": "Incorrect API key provided: sk-...wxyz"}}
+    client, _ = gateway(lambda _: httpx.Response(upstream_status, json=refusal))
+    with caplog.at_level(logging.WARNING, logger="pii_gateway.gateway.upstream"):
+        response = client.post("/v1/chat/completions", json=_chat("hi"))
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == f"upstream_http_{upstream_status}"
+    assert "wxyz" not in response.text
+    assert "wxyz" in caplog.text  # operators still see the upstream's explanation
+
+
 def test_upstream_error_message_is_relayed_when_present(gateway: Gateway) -> None:
     client, _ = gateway(lambda _: httpx.Response(400, json={"error": "bad temperature"}))
     response = client.post("/v1/chat/completions", json=_chat("hi"))
