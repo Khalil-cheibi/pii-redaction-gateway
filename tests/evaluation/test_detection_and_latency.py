@@ -1,6 +1,7 @@
 import asyncio
 
 import httpx
+import pytest
 
 from pii_gateway.analyzer import Analyzer
 from pii_gateway.detectors import default_detectors
@@ -61,12 +62,14 @@ def test_end_to_end_with_a_fake_llm_reports_no_leak() -> None:
     assert report["names_sent_in_clear"] > 0  # the name plugin is off by default
 
 
-def test_end_to_end_counts_upstream_failures() -> None:
+@pytest.mark.parametrize("status", [500, 400, 404])
+def test_end_to_end_counts_upstream_failures_and_never_as_policy_blocks(status: int) -> None:
+    # The gateway relays the upstream's 4xx; only its own pii_policy_blocked is a block.
     corpus = generate_corpus(40, seed=4)
     samples = [s for s in corpus if s.entities and all(e.label != "CARD" for e in s.entities)][:2]
     report = asyncio.run(
         run_end_to_end(
-            samples, base_url="http://llm.test/v1", model="fake", transport=_fake_llm(500)
+            samples, base_url="http://llm.test/v1", model="fake", transport=_fake_llm(status)
         )
     )
-    assert (report.failed, report.answered) == (len(samples), 0)
+    assert (report.failed, report.blocked, report.answered) == (len(samples), 0, 0)

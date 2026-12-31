@@ -19,6 +19,7 @@ from pii_gateway.entities import EntityType
 from pii_gateway.evaluation.corpus import Sample
 from pii_gateway.evaluation.stats import percentile, ratio
 from pii_gateway.gateway.app import create_app
+from pii_gateway.gateway.responses import POLICY_BLOCKED_CODE
 from pii_gateway.gateway.upstream import UpstreamClient
 from pii_gateway.placeholders import PLACEHOLDER
 
@@ -133,10 +134,10 @@ async def _one(
         "messages": [{"role": "user", "content": INSTRUCTION + sample.text}],
     }
     response = await client.post("/v1/chat/completions", json=body)
-    if response.status_code == httpx.codes.BAD_REQUEST:
-        return _Outcome("blocked")
     if response.status_code != httpx.codes.OK:
-        return _Outcome("failed")
+        # The gateway relays the upstream's own 4xx errors: only its policy code is a block.
+        blocked = _error_code(response) == POLICY_BLOCKED_CODE
+        return _Outcome("blocked" if blocked else "failed")
     # Parse both bodies: JSON encoders may escape "<" (Go's encoder writes \u003c).
     sent_body, upstream_body = (json.loads(part) for part in recorder.exchanges[-1])
     sent = "\n".join(str(m.get("content")) for m in sent_body["messages"])
@@ -159,6 +160,15 @@ async def _one(
 
 def _answer_text(payload: dict[str, Any]) -> str:
     return str(payload["choices"][0]["message"].get("content") or "")
+
+
+def _error_code(response: httpx.Response) -> object:
+    try:
+        payload = response.json()
+    except ValueError:  # not JSON at all
+        return None
+    error = payload.get("error") if isinstance(payload, dict) else None
+    return error.get("code") if isinstance(error, dict) else None
 
 
 def _aggregate(outcomes: Sequence[_Outcome], durations: Sequence[float]) -> EndToEndReport:

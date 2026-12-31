@@ -92,6 +92,27 @@ def test_measure_smoke_writes_results_and_a_readme_preview(tmp_path: Path) -> No
     preview = (out / "README.preview.md").read_text(encoding="utf-8")
     assert "Detection quality" in preview
     assert "test box" in preview
+    assert "| short (1 sample) |" in preview
+    long_label = next(line for line in preview.splitlines() if line.startswith("| long ("))
+    count = int(long_label.removeprefix("| long (").split(" ")[0])
+    assert 1 <= count <= 25  # the label states how many samples were really joined
+    assert "samples in one message) |" in long_label
+
+
+def test_measure_fails_instead_of_rendering_when_the_llm_never_answers(tmp_path: Path) -> None:
+    readme = tmp_path / "README.md"
+    readme.write_text(f"# x\n{RESULTS_START}\npending\n{RESULTS_END}\n", encoding="utf-8")
+    out = tmp_path / "out"
+    result = runner.invoke(
+        cli.app,
+        ["measure", "--smoke", "--samples", "20", "--seed", "2026", "--output-dir", str(out),
+         "--readme", str(readme),
+         "--llm-base-url", "http://127.0.0.1:9/v1"],  # nothing listens on the discard port
+    )  # fmt: skip
+    assert result.exit_code == 2
+    assert "no end-to-end prompt was answered" in result.stderr
+    assert not (out / "e2e.json").exists()
+    assert not (out / "README.preview.md").exists()
 
 
 def test_render_results_updates_the_readme_and_reports_missing_files(tmp_path: Path) -> None:

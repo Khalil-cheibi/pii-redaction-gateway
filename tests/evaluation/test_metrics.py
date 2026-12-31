@@ -25,6 +25,18 @@ def test_exact_match_and_masked_rate() -> None:
     assert counts.masked_rate == 1.0
 
 
+def test_masked_means_every_character_is_covered() -> None:
+    gold = [Span("IBAN", 0, 26), Span("IBAN", 30, 56), Span("IBAN", 60, 86)]
+    predicted = [
+        _detection(EntityType.PHONE, 5, 20),  # covers part of the first IBAN only
+        _detection(EntityType.PHONE, 30, 40),  # two adjacent detections cover
+        _detection(EntityType.EMAIL, 40, 56),  # the whole second IBAN
+        _detection(EntityType.IBAN, 58, 90),  # a wider span covers the third
+    ]
+    counts = count_type(gold, predicted, "IBAN")
+    assert counts.masked == 2  # a partly hidden value still leaks the rest
+
+
 def test_empty_counts_do_not_divide_by_zero() -> None:
     empty = SpanCounts()
     assert (empty.precision, empty.recall, empty.f1, empty.masked_rate) == (0.0, 0.0, 0.0, 0.0)

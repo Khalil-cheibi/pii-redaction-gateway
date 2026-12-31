@@ -65,3 +65,7 @@ class UpstreamStatusError(UpstreamError):
     def __init__(self, status_code: int, message: str) -> None:
         self.status_code = status_code
         super().__init__(message)
+
+
+class MeasurementError(PiiGatewayError):
+    """A measurement cannot produce meaningful results (e.g. the LLM never answered)."""

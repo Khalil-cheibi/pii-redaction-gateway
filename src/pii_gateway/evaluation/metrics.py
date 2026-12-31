@@ -1,9 +1,10 @@
 """Span-level precision / recall / F1, plus the privacy-oriented "masked" rate.
 
 * exact match: a prediction is correct when type, start and end all equal a gold span;
-* masked: a gold span counts as protected when *any* prediction overlaps it, whatever
-  its type. A phone number labelled as an IBAN is wrong for F1 but still hidden from
-  the LLM, which is what matters for data minimisation.
+* masked: a gold span counts as protected when predictions, whatever their type, cover
+  every one of its characters. A phone number labelled as an IBAN is wrong for F1 but
+  still hidden from the LLM, which is what matters for data minimisation; a value that
+  is only partly covered still leaks the rest, so it does not count.
 """
 
 from collections.abc import Iterable, Sequence
@@ -62,11 +63,23 @@ def _overlaps(start: int, end: int, detection: Detection) -> bool:
     return detection.start < end and start < detection.end
 
 
+def _covered(start: int, end: int, predicted: Sequence[Detection]) -> bool:
+    """True when the predictions together cover every character of ``[start, end)``."""
+    reached = start
+    for detection in sorted(predicted, key=lambda d: d.start):
+        if detection.start > reached:
+            break  # a gap: the character at ``reached`` is not covered
+        reached = max(reached, detection.end)
+        if reached >= end:
+            return True
+    return False
+
+
 def count_type(gold: Sequence[Span], predicted: Sequence[Detection], label: str) -> SpanCounts:
     """Counts for one entity type in one sample."""
     gold_spans = {(s.start, s.end) for s in gold if s.label == label}
     predicted_spans = {(d.start, d.end) for d in predicted if d.entity_type.value == label}
-    masked = sum(any(_overlaps(start, end, d) for d in predicted) for start, end in gold_spans)
+    masked = sum(_covered(start, end, predicted) for start, end in gold_spans)
     return SpanCounts(
         support=len(gold_spans),
         predicted=len(predicted_spans),

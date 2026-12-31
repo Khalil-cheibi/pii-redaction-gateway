@@ -17,12 +17,13 @@ from pii_gateway.errors import (
     UpstreamUnavailableError,
 )
 
+POLICY_BLOCKED_CODE: Final = "pii_policy_blocked"
 _BAD_GATEWAY: Final = 502
 _CLIENT_ERROR: Final = "invalid_request_error"
 _UPSTREAM_ERROR: Final = "upstream_error"
 # (exception type, HTTP status, OpenAI error type, error code, audit outcome); first match wins.
 _MAPPING: Final = (
-    (BlockedByPolicyError, 400, _CLIENT_ERROR, "pii_policy_blocked", "blocked"),
+    (BlockedByPolicyError, 400, _CLIENT_ERROR, POLICY_BLOCKED_CODE, "blocked"),
     (RequestTooLargeError, 413, _CLIENT_ERROR, "request_too_large", "rejected"),
     (InvalidRequestError, 400, _CLIENT_ERROR, "invalid_request", "rejected"),
     (UpstreamTimeoutError, 504, _UPSTREAM_ERROR, "upstream_timeout", "upstream_error"),

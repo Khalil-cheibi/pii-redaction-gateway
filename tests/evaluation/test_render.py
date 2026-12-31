@@ -105,11 +105,17 @@ def test_render_results_includes_every_section(tmp_path: Path) -> None:
     markdown = render_results(tmp_path)
 
     assert "| EMAIL | 4 | 0.750 | 0.750 | 0.750 | 100.0 % |" in markdown
+    assert "every character covered" in markdown
     assert "PERSON (opt-in gazetteer" in markdown
     assert "Hard negatives flagged as personal data: 1 of 5" in markdown
-    assert "| short | 120 | 5 | 0.1 / 0.2 ms | 0.9 / 1.1 ms | 0.8 / 0.9 ms |" in markdown
+    assert "p50 0.200 ms, p95 0.400 ms" in markdown  # fixed precision, no "0.2" vs "0.25"
+    assert "| short | 120 | 5 | 0.100 / 0.200 ms | 0.900 / 1.100 ms | 0.800 / 0.900 ms |" in (
+        markdown
+    )
     assert "`fake-model`" in markdown
+    assert "to repeat every identifier" in markdown  # the prompt is disclosed
     assert "| Placeholders returned intact by the model | 5 of 6 (83.3 %) |" in markdown
+    assert "| Latency p50 / p95 (gateway + LLM) | 900 / 1500 ms |" in markdown
     assert "commit `abc1234`" in markdown
 
 

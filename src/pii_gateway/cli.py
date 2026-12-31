@@ -13,7 +13,12 @@ from rich.console import Console
 from rich.table import Table
 
 from pii_gateway.config import Settings
-from pii_gateway.errors import BlockedByPolicyError, ConfigurationError, describe_validation_error
+from pii_gateway.errors import (
+    BlockedByPolicyError,
+    ConfigurationError,
+    MeasurementError,
+    describe_validation_error,
+)
 
 app = typer.Typer(
     help="OpenAI-compatible gateway that pseudonymises personal data before it reaches an LLM.",
@@ -148,7 +153,10 @@ def measure(
     )
     # Per-request log lines would add terminal I/O to the latency being measured.
     with _quiet(("httpx", "pii_gateway.audit")):
-        written = run_measurements(options)
+        try:
+            written = run_measurements(options)
+        except MeasurementError as error:
+            raise _fail(str(error)) from error
     for path in written:
         _stderr.print(f"wrote {path}")
 

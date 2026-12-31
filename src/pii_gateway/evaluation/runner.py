@@ -9,6 +9,7 @@ from typing import Any, Final
 from pii_gateway.analyzer import Analyzer
 from pii_gateway.detectors import default_detectors
 from pii_gateway.entities import EntityType
+from pii_gateway.errors import MeasurementError
 from pii_gateway.evaluation.corpus import LOCALES, Sample, faker_given_names, generate_corpus
 from pii_gateway.evaluation.detection_eval import evaluate_detection
 from pii_gateway.evaluation.e2e import run_end_to_end
@@ -73,11 +74,14 @@ def _detection(corpus: tuple[Sample, ...], metadata: dict[str, Any], output_dir:
 def _latency(corpus: tuple[Sample, ...], metadata: dict[str, Any], options: MeasureOptions) -> Path:
     # Card numbers are blocked by the default policy, so they are left out of this benchmark.
     usable = [s for s in corpus if s.entities and all(e.label != "CARD" for e in s.entities)]
+    if not usable:
+        msg = "the corpus has no sample usable for the latency benchmark; increase --samples"
+        raise MeasurementError(msg)
+    joined = usable[:_LONG_PROMPT_SAMPLES]
+    # Both prompts are a single user message; the long one joins several corpus samples.
     prompts = {
-        "short (one message)": usable[0].text,
-        f"long ({_LONG_PROMPT_SAMPLES} messages)": "\n".join(
-            s.text for s in usable[:_LONG_PROMPT_SAMPLES]
-        ),
+        "short (1 sample)": usable[0].text,
+        f"long ({len(joined)} samples in one message)": "\n".join(s.text for s in joined),
     }
     LOGGER.info("latency: %d paired requests per prompt", options.latency_requests)
     warmup = max(1, options.latency_requests // _WARMUP_FRACTION)
@@ -96,6 +100,13 @@ def _e2e(corpus: tuple[Sample, ...], metadata: dict[str, Any], options: MeasureO
     report = asyncio.run(
         run_end_to_end(samples, base_url=options.llm_base_url, model=options.model)
     )
+    if report.answered == 0 and report.failed > 0:
+        # Rendering "0 answered" into the README would publish a broken setup as a result.
+        msg = (
+            f"no end-to-end prompt was answered by {options.model!r} at {options.llm_base_url} "
+            "(is the server running and the model pulled?); nothing was rendered"
+        )
+        raise MeasurementError(msg)
     path = options.output_dir / "e2e.json"
     write_json(path, {"metadata": metadata, "results": report.as_dict()})
     return path

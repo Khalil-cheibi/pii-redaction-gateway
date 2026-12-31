@@ -46,6 +46,11 @@ def _pct(value: float) -> str:
     return f"{value * 100:.1f} %"
 
 
+def _ms(timings: Mapping[str, float], digits: int = 3) -> str:
+    """'p50 / p95 ms' with a fixed number of decimals, so columns read consistently."""
+    return f"{timings['p50']:.{digits}f} / {timings['p95']:.{digits}f} ms"
+
+
 def _row(label: str, counts: Mapping[str, Any]) -> str:
     return (
         f"| {label} | {counts['support']} | {counts['precision']:.3f} | {counts['recall']:.3f} "
@@ -59,8 +64,8 @@ def render_detection(payload: Mapping[str, Any]) -> str:
     lines = [
         f"**Detection quality** on the synthetic corpus ({params['samples']} samples, "
         f"seed {params['seed']}, {', '.join(params['locales'])}; default detectors, "
-        f"min score {params['min_score']}). Exact span match; *Masked* = gold values "
-        "overlapped by any detection.",
+        f"min score {params['min_score']}). Exact span match; *Masked* = gold values with "
+        "every character covered by detections of any type.",
         "",
         "| Entity | Support | Precision | Recall | F1 | Masked |",
         "|---|---:|---:|---:|---:|---:|",
@@ -79,7 +84,7 @@ def render_detection(payload: Mapping[str, Any]) -> str:
     lines += [
         "",
         f"Hard negatives flagged as personal data: {flagged} of {total} ({details}).",
-        f"Detection time per sample: p50 {latency['p50']} ms, p95 {latency['p95']} ms.",
+        f"Detection time per sample: p50 {latency['p50']:.3f} ms, p95 {latency['p95']:.3f} ms.",
     ]
     return "\n".join(lines)
 
@@ -94,11 +99,9 @@ def render_latency(payload: Mapping[str, Any]) -> str:
         "|---|---:|---:|---:|---:|---:|",
     ]
     for item in payload["results"]["overhead"]:
-        direct, proxied, overhead = item["direct_ms"], item["gateway_ms"], item["overhead_ms"]
         lines.append(
             f"| {item['label']} | {item['prompt_chars']} | {item['requests']} "
-            f"| {direct['p50']} / {direct['p95']} ms | {proxied['p50']} / {proxied['p95']} ms "
-            f"| {overhead['p50']} / {overhead['p95']} ms |"
+            f"| {_ms(item['direct_ms'])} | {_ms(item['gateway_ms'])} | {_ms(item['overhead_ms'])} |"
         )
     return "\n".join(lines)
 
@@ -109,7 +112,9 @@ def render_e2e(payload: Mapping[str, Any]) -> str:
     return "\n".join(
         [
             f"**End to end** through `{params['model']}` ({results['prompts']} prompts, "
-            "temperature 0, non-streaming).",
+            "temperature 0, non-streaming). Each prompt asks the model to answer a corpus "
+            "message and to repeat every identifier, angle-bracket tokens included, so the "
+            "placeholder figure holds for a cooperative prompt. Leaks are exact-string matches.",
             "",
             "| Metric | Value |",
             "|---|---:|",
@@ -122,8 +127,7 @@ def render_e2e(payload: Mapping[str, Any]) -> str:
             f"| Original values present in the restored answer | "
             f"{results['values_restored_in_answer']} of {results['protected_values']} |",
             f"| Person names sent in clear (name plugin off) | {results['names_sent_in_clear']} |",
-            f"| Latency p50 / p95 (gateway + LLM) | {results['latency_ms']['p50']} / "
-            f"{results['latency_ms']['p95']} ms |",
+            f"| Latency p50 / p95 (gateway + LLM) | {_ms(results['latency_ms'], digits=0)} |",
         ]
     )
 
