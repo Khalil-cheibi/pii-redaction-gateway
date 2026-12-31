@@ -1,0 +1,33 @@
+# Environments and secrets
+.venv/
+.env
+.env.*
+!.env.example
+
+# Python caches and build artefacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Data, models and local measurement output (only final results/*.json and *.md are committed)
+data/raw/
+*.safetensors
+*.gguf
+*.bin
+*.pt
+*.onnx
+results/smoke/
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
