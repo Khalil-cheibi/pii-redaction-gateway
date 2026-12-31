@@ -1,12 +1,13 @@
 """Runs every detector over a text and resolves overlapping detections."""
 
-from bisect import bisect_left
 from collections.abc import Iterable, Sequence
+from typing import Final
 
 from pii_gateway.detectors.base import Detector
 from pii_gateway.entities import Detection
 
 DEFAULT_MIN_SCORE = 0.5
+_CLAIMED: Final = 1
 
 
 def resolve_overlaps(detections: Iterable[Detection]) -> tuple[Detection, ...]:
@@ -16,21 +17,20 @@ def resolve_overlaps(detections: Iterable[Detection]) -> tuple[Detection, ...]:
     a phone number found inside its digits (0.75), the IBAN wins; when two detections are
     equally confident, the longer one covers more of the personal data.
 
-    The kept spans are disjoint and sorted by start, so a candidate only has to be
-    compared with its two neighbours (binary search): a request with tens of thousands
-    of detections stays fast instead of quadratic.
+    Characters taken by a kept detection are marked in a byte array, so each candidate
+    costs one scan of its own span: the work grows with the number of detections and the
+    text length, not with their product, even for tens of thousands of matches.
     """
     ranked = sorted(detections, key=lambda d: (-d.score, -d.length, d.start))
-    starts: list[int] = []
+    if not ranked:
+        return ()
+    claimed = bytearray(max(d.end for d in ranked))
     kept: list[Detection] = []
     for candidate in ranked:
-        index = bisect_left(starts, candidate.start)
-        overlaps_previous = index > 0 and kept[index - 1].end > candidate.start
-        overlaps_next = index < len(kept) and kept[index].start < candidate.end
-        if not (overlaps_previous or overlaps_next):
-            starts.insert(index, candidate.start)
-            kept.insert(index, candidate)
-    return tuple(kept)
+        if claimed.find(_CLAIMED, candidate.start, candidate.end) == -1:
+            claimed[candidate.start : candidate.end] = bytes([_CLAIMED]) * candidate.length
+            kept.append(candidate)
+    return tuple(sorted(kept, key=lambda d: d.start))
 
 
 class Analyzer:
