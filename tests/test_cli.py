@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 
 import pytest
@@ -12,16 +13,22 @@ runner = CliRunner()
 def test_redact_argument_prints_placeholders_and_counts() -> None:
     result = runner.invoke(cli.app, ["redact", "Write to anna.muster@example.com"])
     assert result.exit_code == 0
-    assert result.stdout.strip() == "Write to <EMAIL_1>"
+    assert result.stdout == "Write to <EMAIL_1>\n"
     assert "EMAIL" in result.stderr
+    assert "Detected personal data" in result.stderr  # the table title is not wrapped
 
 
 def test_redact_reads_stdin_and_applies_a_policy_file(tmp_path: Path) -> None:
     policy = tmp_path / "policy.yaml"
     policy.write_text("entities:\n  IP: redact\n", encoding="utf-8")
-    result = runner.invoke(cli.app, ["redact", "--policy", str(policy)], input="from 192.0.2.17")
+    result = runner.invoke(cli.app, ["redact", "--policy", str(policy)], input="from 192.0.2.17\n")
     assert result.exit_code == 0
-    assert result.stdout.strip() == "from <IP_REDACTED>"
+    assert result.stdout == "from <IP_REDACTED>\n"  # no extra blank line after piped input
+
+
+def test_tracebacks_never_show_local_variables() -> None:
+    # Locals of ``redact`` hold the text being protected.
+    assert cli.app.pretty_exceptions_show_locals is False
 
 
 @pytest.mark.parametrize(
@@ -35,6 +42,18 @@ def test_redact_errors_exit_with_code_2(arguments: list[str], message: str) -> N
     result = runner.invoke(cli.app, arguments)
     assert result.exit_code == 2
     assert message in result.stderr
+
+
+@pytest.mark.parametrize("command", [["serve"], ["redact", "hi"]])
+def test_invalid_environment_settings_fail_with_a_clear_message(
+    monkeypatch: pytest.MonkeyPatch, command: list[str]
+) -> None:
+    monkeypatch.setenv("PII_GATEWAY_UPSTREAM_BASE_URL", "not a url")
+    result = runner.invoke(cli.app, command)
+    assert result.exit_code == 2
+    assert "invalid settings" in result.stderr
+    assert "upstream_base_url" in result.stderr
+    assert result.exception is None or isinstance(result.exception, SystemExit)
 
 
 def test_serve_builds_the_app_and_starts_uvicorn(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -56,12 +75,14 @@ def test_measure_smoke_writes_results_and_a_readme_preview(tmp_path: Path) -> No
     readme = tmp_path / "README.md"
     readme.write_text(f"# x\n{RESULTS_START}\npending\n{RESULTS_END}\n", encoding="utf-8")
     out = tmp_path / "out"
+    audit_level = logging.getLogger("pii_gateway.audit").level
     result = runner.invoke(
         cli.app,
         ["measure", "--smoke", "--no-e2e", "--samples", "40", "--output-dir", str(out),
          "--readme", str(readme), "--hardware", "test box"],
     )  # fmt: skip
     assert result.exit_code == 0, result.output
+    assert logging.getLogger("pii_gateway.audit").level == audit_level  # silenced, then restored
     assert {p.name for p in out.iterdir()} == {
         "detection.json",
         "latency.json",

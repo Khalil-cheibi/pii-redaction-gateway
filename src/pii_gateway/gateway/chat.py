@@ -12,7 +12,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
-from pii_gateway.errors import InvalidRequestError
+from pii_gateway.errors import InvalidRequestError, describe_validation_error
 from pii_gateway.placeholders import restore_text
 
 Json = dict[str, Any]
@@ -41,12 +41,7 @@ def validate_chat_request(body: Mapping[str, Any]) -> ChatCompletionRequest:
     try:
         return ChatCompletionRequest.model_validate(body)
     except ValidationError as error:
-        # Locations and messages only: pydantic's "input" field could echo personal data.
-        details = "; ".join(
-            f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}"
-            for item in error.errors()
-        )
-        msg = f"invalid chat completion request: {details}"
+        msg = f"invalid chat completion request: {describe_validation_error(error)}"
         raise InvalidRequestError(msg) from error
 
 

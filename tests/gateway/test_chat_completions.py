@@ -199,7 +199,8 @@ def test_audit_log_has_counts_but_no_personal_data(
     gateway: Gateway, caplog: pytest.LogCaptureFixture
 ) -> None:
     client, _ = gateway()
-    with caplog.at_level(logging.DEBUG):
+    # Every logger at DEBUG (root and, explicitly, the audit logger) to catch any leak.
+    with caplog.at_level(logging.DEBUG), caplog.at_level(logging.DEBUG, logger="pii_gateway.audit"):
         client.post("/v1/chat/completions", json=_chat(PROMPT))
         client.post("/v1/chat/completions", json=_chat("Card 4111 1111 1111 1111"))
 

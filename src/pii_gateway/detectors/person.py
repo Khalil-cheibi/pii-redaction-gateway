@@ -37,6 +37,9 @@ def load_gazetteer(path: Path) -> frozenset[str]:
     except OSError as error:
         msg = f"cannot read the names gazetteer at {path.name!r}: {error.strerror}"
         raise ConfigurationError(msg) from error
+    except UnicodeDecodeError as error:
+        msg = f"the names gazetteer {path.name!r} is not valid UTF-8"
+        raise ConfigurationError(msg) from error
     names = frozenset(
         stripped.casefold() for line in lines if (stripped := line.strip()) and stripped[0] != "#"
     )

@@ -2,7 +2,16 @@
 
 from collections.abc import Mapping
 
+from pydantic import ValidationError
+
 from pii_gateway.entities import EntityType
+
+
+def describe_validation_error(error: ValidationError) -> str:
+    """Field locations and messages only: pydantic's ``input`` could echo personal data."""
+    return "; ".join(
+        f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}" for item in error.errors()
+    )
 
 
 class PiiGatewayError(Exception):

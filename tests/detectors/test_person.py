@@ -59,3 +59,7 @@ def test_load_gazetteer_fails_clearly(tmp_path: Path) -> None:
     empty.write_text("# nothing\n", encoding="utf-8")
     with pytest.raises(ConfigurationError, match="empty"):
         load_gazetteer(empty)
+    latin1 = tmp_path / "latin1.txt"
+    latin1.write_bytes("Zoë\nJérôme\n".encode("latin-1"))
+    with pytest.raises(ConfigurationError, match="UTF-8"):
+        load_gazetteer(latin1)

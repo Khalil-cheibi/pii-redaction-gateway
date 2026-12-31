@@ -2,25 +2,31 @@
 
 import logging
 import sys
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated
 
 import typer
+from pydantic import ValidationError
 from rich.console import Console
 from rich.table import Table
 
 from pii_gateway.config import Settings
-from pii_gateway.errors import BlockedByPolicyError, ConfigurationError
+from pii_gateway.errors import BlockedByPolicyError, ConfigurationError, describe_validation_error
 
 app = typer.Typer(
     help="OpenAI-compatible gateway that pseudonymises personal data before it reaches an LLM.",
     no_args_is_help=True,
     add_completion=False,
+    # Explicit, whatever the typer version: the locals of ``redact`` hold the input text.
+    pretty_exceptions_show_locals=False,
 )
 _stderr = Console(stderr=True)
 _DEFAULT_MODEL = "qwen2.5:7b-instruct"
 _DEFAULT_LLM_URL = "http://localhost:11434/v1"
 _SMOKE_DIR = Path("results/smoke")
+_COUNTS_TITLE = "Detected personal data"
 
 
 def _configure_logging(level: str) -> None:
@@ -32,6 +38,28 @@ def _configure_logging(level: str) -> None:
 def _fail(message: str, code: int = 2) -> typer.Exit:
     _stderr.print(f"[bold red]error:[/] {message}")
     return typer.Exit(code)
+
+
+def _load_settings(build: Callable[[], Settings] = Settings) -> Settings:
+    """Read the PII_GATEWAY_* environment; an invalid value ends the command cleanly."""
+    try:
+        return build()
+    except ValidationError as error:
+        raise _fail(f"invalid settings: {describe_validation_error(error)}") from error
+
+
+@contextmanager
+def _quiet(logger_names: Iterable[str]) -> Iterator[None]:
+    """Silence per-request loggers for the duration of a measurement, then restore them."""
+    loggers = [logging.getLogger(name) for name in logger_names]
+    previous = [logger.level for logger in loggers]
+    for logger in loggers:
+        logger.setLevel(logging.WARNING)
+    try:
+        yield
+    finally:
+        for logger, level in zip(loggers, previous, strict=True):
+            logger.setLevel(level)
 
 
 @app.command()
@@ -46,8 +74,9 @@ def serve(
     from pii_gateway.gateway.app import create_app
 
     _configure_logging(log_level)
+    settings = _load_settings()
     try:
-        application = create_app(Settings())
+        application = create_app(settings)
     except ConfigurationError as error:
         raise _fail(str(error)) from error
     uvicorn.run(application, host=host, port=port, log_level=log_level.lower())
@@ -63,15 +92,14 @@ def redact(
     from pii_gateway.factory import build_pseudonymiser
 
     source = text if text is not None else sys.stdin.read()
+    settings = _load_settings(lambda: Settings(policy_path=policy, names_gazetteer_path=names))
     try:
-        pseudonymiser = build_pseudonymiser(
-            Settings(policy_path=policy, names_gazetteer_path=names)
-        )
-        batch = pseudonymiser.pseudonymise([source])
+        batch = build_pseudonymiser(settings).pseudonymise([source])
     except (ConfigurationError, BlockedByPolicyError) as error:
         raise _fail(str(error)) from error
-    typer.echo(batch.texts[0])
-    table = Table("Entity", "Count", title="Detected personal data")
+    redacted = batch.texts[0]
+    typer.echo(redacted, nl=not redacted.endswith("\n"))  # piped input keeps its own newline
+    table = Table("Entity", "Count", title=_COUNTS_TITLE, min_width=len(_COUNTS_TITLE) + 4)
     for entity, count in sorted(batch.entity_counts.items()):
         table.add_row(entity.value, str(count))
     _stderr.print(table)
@@ -104,9 +132,6 @@ def measure(
         raise _fail("install the evaluation extra: uv sync --extra eval") from error
 
     _configure_logging("info")
-    # Per-request log lines would add terminal I/O to the latency being measured.
-    for noisy in ("httpx", "pii_gateway.audit"):
-        logging.getLogger(noisy).setLevel(logging.WARNING)
     results_dir = output_dir or (_SMOKE_DIR if smoke else Path("results"))
     options = MeasureOptions(
         hardware=hardware,
@@ -121,7 +146,10 @@ def measure(
         readme=readme,
         readme_target=results_dir / "README.preview.md" if smoke else None,
     )
-    for path in run_measurements(options):
+    # Per-request log lines would add terminal I/O to the latency being measured.
+    with _quiet(("httpx", "pii_gateway.audit")):
+        written = run_measurements(options)
+    for path in written:
         _stderr.print(f"wrote {path}")
 
 

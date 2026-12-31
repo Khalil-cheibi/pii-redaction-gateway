@@ -53,6 +53,13 @@ def test_load_policy_reports_missing_file(tmp_path: Path) -> None:
         load_policy(tmp_path / "absent.yaml")
 
 
+def test_load_policy_reports_a_file_that_is_not_utf8(tmp_path: Path) -> None:
+    path = tmp_path / "latin1.yaml"
+    path.write_bytes("default_action: redact # défaut\n".encode("latin-1"))
+    with pytest.raises(PolicyError, match="UTF-8"):
+        load_policy(path)
+
+
 def test_policy_is_immutable() -> None:
     with pytest.raises(ValueError, match="frozen"):
         DEFAULT_POLICY.min_score = 0.1  # type: ignore[misc]

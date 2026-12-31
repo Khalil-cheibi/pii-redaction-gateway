@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from pii_gateway.analyzer import DEFAULT_MIN_SCORE
 from pii_gateway.entities import EntityType
-from pii_gateway.errors import PolicyError
+from pii_gateway.errors import PolicyError, describe_validation_error
 
 
 class Action(StrEnum):
@@ -39,6 +39,9 @@ def load_policy(path: Path) -> Policy:
     except OSError as error:
         msg = f"cannot read policy file {path.name!r}: {error.strerror}"
         raise PolicyError(msg) from error
+    except UnicodeDecodeError as error:
+        msg = f"policy file {path.name!r} is not valid UTF-8"
+        raise PolicyError(msg) from error
     except yaml.YAMLError as error:
         msg = f"policy file {path.name!r} is not valid YAML: {error}"
         raise PolicyError(msg) from error
@@ -50,9 +53,5 @@ def load_policy(path: Path) -> Policy:
     try:
         return Policy.model_validate(raw)
     except ValidationError as error:
-        details = "; ".join(
-            f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}"
-            for item in error.errors()
-        )
-        msg = f"invalid policy in {path.name!r}: {details}"
+        msg = f"invalid policy in {path.name!r}: {describe_validation_error(error)}"
         raise PolicyError(msg) from error
