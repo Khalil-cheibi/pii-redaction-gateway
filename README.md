@@ -2,7 +2,7 @@
 
 An OpenAI-compatible proxy that finds personal data in chat prompts, replaces it with placeholders before the request reaches an LLM (local or cloud), and puts the real values back into the answer, including in streamed answers.
 
-[![CI](https://github.com/{{OWNER}}/pii-redaction-gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/{{OWNER}}/pii-redaction-gateway/actions/workflows/ci.yml)
+[![CI](https://github.com/Khalil-cheibi/pii-redaction-gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/Khalil-cheibi/pii-redaction-gateway/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/)
 
