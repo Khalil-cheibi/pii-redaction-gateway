@@ -171,6 +171,8 @@ Detection time per sample: p50 0.288 ms, p95 0.553 ms.
 | Latency p50 / p95 of answered prompts (gateway + LLM) | 1754.5 / 2649.7 ms |
 
 _Measured 2026-12-31T19:30:45+00:00 on Apple M4 Pro, 24 GB, macOS (macOS-26.6.2, Python 3.12.14), commit `2d4b176`._
+
+Raw results: [`results/detection.json`](results/detection.json), [`results/latency.json`](results/latency.json) and [`results/e2e.json`](results/e2e.json).
 <!-- RESULTS:END -->
 
 ## Design decisions and trade-offs

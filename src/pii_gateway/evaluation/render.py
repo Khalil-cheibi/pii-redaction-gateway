@@ -4,7 +4,7 @@ Every figure is rounded once: ratios are computed from the stored counts, not fr
 stored ratios (already rounded to 4 decimals), and timings keep their stored decimals.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +14,7 @@ from pii_gateway.evaluation.stats import f1_score, ratio
 RESULTS_START = "<!-- RESULTS:START -->"
 RESULTS_END = "<!-- RESULTS:END -->"
 RESULT_FILES = ("detection.json", "latency.json", "e2e.json")
+RESULTS_DIR_LINK = "results"
 
 
 def replace_between_markers(document: str, block: str) -> str:
@@ -44,7 +45,16 @@ def render_results(results_dir: Path) -> str:
         raise FileNotFoundError(msg)
     first = next(p for p in payloads.values() if p is not None)
     sections.append(render_metadata(first["metadata"]))
+    present = [name for name, payload in payloads.items() if payload is not None]
+    sections.append(render_raw_links(present))
     return "\n\n".join(sections)
+
+
+def render_raw_links(names: Sequence[str]) -> str:
+    """'Raw results: a, b and c.' with each file linked to its path in the repository."""
+    links = [f"[`{path}`]({path})" for path in (f"{RESULTS_DIR_LINK}/{name}" for name in names)]
+    listed = links[0] if len(links) == 1 else f"{', '.join(links[:-1])} and {links[-1]}"
+    return f"Raw results: {listed}."
 
 
 def _pct(value: float) -> str:

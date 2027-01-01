@@ -213,3 +213,27 @@ def test_render_into_writes_a_copy_when_asked(tmp_path: Path) -> None:
 def test_render_results_needs_at_least_one_file(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         render_results(tmp_path)
+
+
+def test_block_ends_with_a_line_linking_the_raw_results_files(tmp_path: Path) -> None:
+    _write(tmp_path, "detection.json", DETECTION)
+    _write(tmp_path, "latency.json", LATENCY)
+    _write(tmp_path, "e2e.json", E2E)
+
+    markdown = render_results(tmp_path)
+
+    assert markdown.endswith(
+        "\n\nRaw results: [`results/detection.json`](results/detection.json), "
+        "[`results/latency.json`](results/latency.json) and "
+        "[`results/e2e.json`](results/e2e.json)."
+    )
+
+
+def test_raw_results_line_lists_only_the_files_present_without_and_for_one(
+    tmp_path: Path,
+) -> None:
+    _write(tmp_path, "latency.json", LATENCY)
+
+    markdown = render_results(tmp_path)
+
+    assert markdown.endswith("\n\nRaw results: [`results/latency.json`](results/latency.json).")
