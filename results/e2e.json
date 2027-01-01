@@ -1,0 +1,55 @@
+{
+  "metadata": {
+    "date": "2026-12-31T19:30:45+00:00",
+    "git_commit": "2d4b176",
+    "hardware": "Apple M4 Pro, 24 GB, macOS",
+    "python": "3.12.14",
+    "platform": "macOS-26.6.2",
+    "package_version": "0.1.0",
+    "libraries": {
+      "phonenumbers": "9.0.46",
+      "faker": "40.83.0",
+      "fastapi": "0.170.9",
+      "httpx": "0.29.0",
+      "pydantic": "2.14.4"
+    },
+    "parameters": {
+      "hardware": "Apple M4 Pro, 24 GB, macOS",
+      "seed": 2026,
+      "samples": 4000,
+      "latency_requests": 500,
+      "e2e_prompts": 40,
+      "run_e2e": true,
+      "model": "qwen2.5:7b-instruct",
+      "llm_base_url": "http://localhost:11434/v1",
+      "output_dir": "results",
+      "readme": "README.md",
+      "readme_target": null,
+      "locales": [
+        "fr_CH",
+        "de_CH",
+        "it_CH",
+        "en"
+      ],
+      "min_score": 0.5
+    }
+  },
+  "results": {
+    "prompts": 40,
+    "answered": 33,
+    "blocked_by_policy": 7,
+    "failed": 0,
+    "protected_values": 51,
+    "leaked_values": 0,
+    "leak_rate": 0.0,
+    "names_sent_in_clear": 30,
+    "placeholders_sent": 51,
+    "placeholders_returned_intact": 51,
+    "placeholder_fidelity": 1.0,
+    "values_restored_in_answer": 51,
+    "latency_ms": {
+      "p50": 1754.5,
+      "p95": 2649.7
+    }
+  }
+}

@@ -1,0 +1,223 @@
+{
+  "metadata": {
+    "date": "2026-12-31T19:30:45+00:00",
+    "git_commit": "2d4b176",
+    "hardware": "Apple M4 Pro, 24 GB, macOS",
+    "python": "3.12.14",
+    "platform": "macOS-26.6.2",
+    "package_version": "0.1.0",
+    "libraries": {
+      "phonenumbers": "9.0.46",
+      "faker": "40.83.0",
+      "fastapi": "0.170.9",
+      "httpx": "0.29.0",
+      "pydantic": "2.14.4"
+    },
+    "parameters": {
+      "hardware": "Apple M4 Pro, 24 GB, macOS",
+      "seed": 2026,
+      "samples": 4000,
+      "latency_requests": 500,
+      "e2e_prompts": 40,
+      "run_e2e": true,
+      "model": "qwen2.5:7b-instruct",
+      "llm_base_url": "http://localhost:11434/v1",
+      "output_dir": "results",
+      "readme": "README.md",
+      "readme_target": null,
+      "locales": [
+        "fr_CH",
+        "de_CH",
+        "it_CH",
+        "en"
+      ],
+      "min_score": 0.5
+    }
+  },
+  "results": {
+    "default": {
+      "per_type": {
+        "EMAIL": {
+          "support": 1366,
+          "predicted": 1366,
+          "exact_matches": 1366,
+          "masked": 1366,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "masked_rate": 1.0
+        },
+        "PHONE": {
+          "support": 838,
+          "predicted": 830,
+          "exact_matches": 830,
+          "masked": 830,
+          "precision": 1.0,
+          "recall": 0.9905,
+          "f1": 0.9952,
+          "masked_rate": 0.9905
+        },
+        "IBAN": {
+          "support": 446,
+          "predicted": 446,
+          "exact_matches": 446,
+          "masked": 446,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "masked_rate": 1.0
+        },
+        "AHV": {
+          "support": 448,
+          "predicted": 448,
+          "exact_matches": 448,
+          "masked": 448,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "masked_rate": 1.0
+        },
+        "CARD": {
+          "support": 491,
+          "predicted": 491,
+          "exact_matches": 491,
+          "masked": 491,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "masked_rate": 1.0
+        },
+        "IP": {
+          "support": 432,
+          "predicted": 432,
+          "exact_matches": 432,
+          "masked": 432,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "masked_rate": 1.0
+        },
+        "DOB": {
+          "support": 448,
+          "predicted": 448,
+          "exact_matches": 448,
+          "masked": 448,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "masked_rate": 1.0
+        }
+      },
+      "overall": {
+        "support": 4469,
+        "predicted": 4461,
+        "exact_matches": 4461,
+        "masked": 4461,
+        "precision": 1.0,
+        "recall": 0.9982,
+        "f1": 0.9991,
+        "masked_rate": 0.9982
+      },
+      "hard_negatives": {
+        "ORDER": {
+          "total": 1795,
+          "flagged": 0
+        },
+        "INVOICE": {
+          "total": 920,
+          "flagged": 0
+        },
+        "TIMESTAMP": {
+          "total": 868,
+          "flagged": 0
+        },
+        "DATE": {
+          "total": 1357,
+          "flagged": 0
+        },
+        "AMOUNT": {
+          "total": 869,
+          "flagged": 0
+        },
+        "QRREF": {
+          "total": 436,
+          "flagged": 0
+        },
+        "VERSION": {
+          "total": 436,
+          "flagged": 0
+        },
+        "CUSTOMER_NO": {
+          "total": 435,
+          "flagged": 0
+        }
+      },
+      "analysis_latency_ms": {
+        "p50": 0.288,
+        "p95": 0.553
+      }
+    },
+    "names_gazetteer": {
+      "per_type": {
+        "PERSON": {
+          "support": 2223,
+          "predicted": 2223,
+          "exact_matches": 2220,
+          "masked": 2220,
+          "precision": 0.9987,
+          "recall": 0.9987,
+          "f1": 0.9987,
+          "masked_rate": 0.9987
+        }
+      },
+      "overall": {
+        "support": 2223,
+        "predicted": 2223,
+        "exact_matches": 2220,
+        "masked": 2220,
+        "precision": 0.9987,
+        "recall": 0.9987,
+        "f1": 0.9987,
+        "masked_rate": 0.9987
+      },
+      "hard_negatives": {
+        "ORDER": {
+          "total": 1795,
+          "flagged": 0
+        },
+        "INVOICE": {
+          "total": 920,
+          "flagged": 0
+        },
+        "TIMESTAMP": {
+          "total": 868,
+          "flagged": 0
+        },
+        "DATE": {
+          "total": 1357,
+          "flagged": 0
+        },
+        "AMOUNT": {
+          "total": 869,
+          "flagged": 0
+        },
+        "QRREF": {
+          "total": 436,
+          "flagged": 0
+        },
+        "VERSION": {
+          "total": 436,
+          "flagged": 0
+        },
+        "CUSTOMER_NO": {
+          "total": 435,
+          "flagged": 0
+        }
+      },
+      "analysis_latency_ms": {
+        "p50": 0.269,
+        "p95": 0.487
+      }
+    }
+  }
+}

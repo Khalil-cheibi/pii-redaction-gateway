@@ -135,7 +135,42 @@ uv run pii-gateway render-results                                               
 ### Results
 
 <!-- RESULTS:START -->
-Results will be filled in by `uv run --extra eval pii-gateway measure --hardware "Apple M4 Pro, 24 GB, macOS"`.
+**Detection quality** on the synthetic corpus (4000 samples, seed 2026, fr_CH, de_CH, it_CH, en; default detectors, min score 0.5). Exact span match; *Masked* = gold values with every character covered by detections of any type.
+
+| Entity | Support | Precision | Recall | F1 | Masked |
+|---|---:|---:|---:|---:|---:|
+| EMAIL | 1366 | 1.000 | 1.000 | 1.000 | 100.0 % |
+| PHONE | 838 | 1.000 | 0.990 | 0.995 | 99.0 % |
+| IBAN | 446 | 1.000 | 1.000 | 1.000 | 100.0 % |
+| AHV | 448 | 1.000 | 1.000 | 1.000 | 100.0 % |
+| CARD | 491 | 1.000 | 1.000 | 1.000 | 100.0 % |
+| IP | 432 | 1.000 | 1.000 | 1.000 | 100.0 % |
+| DOB | 448 | 1.000 | 1.000 | 1.000 | 100.0 % |
+| **Overall (micro)** | 4469 | 1.000 | 0.998 | 0.999 | 99.8 % |
+| PERSON (opt-in gazetteer, known-names setting) | 2223 | 0.999 | 0.999 | 0.999 | 99.9 % |
+
+Hard negatives flagged as personal data: 0 of 7116 (ORDER 0/1795, INVOICE 0/920, TIMESTAMP 0/868, DATE 0/1357, AMOUNT 0/869, QRREF 0/436, VERSION 0/436, CUSTOMER_NO 0/435).
+Detection time per sample: p50 0.288 ms, p95 0.553 ms.
+
+**Gateway overhead** (in-process, fake upstream that answers instantly; paired requests, so the difference is the gateway's own work).
+
+| Prompt | Characters | Requests | Direct p50 / p95 | Through gateway p50 / p95 | Overhead p50 / p95 |
+|---|---:|---:|---:|---:|---:|
+| short (1 sample) | 129 | 500 | 0.060 / 0.064 ms | 0.608 / 0.697 ms | 0.548 / 0.639 ms |
+| long (25 samples in one message) | 2898 | 500 | 0.079 / 0.093 ms | 5.902 / 6.271 ms | 5.824 / 6.188 ms |
+
+**End to end** through `qwen2.5:7b-instruct` (40 prompts, temperature 0, non-streaming). Each prompt asks the model to answer a corpus message and to repeat every identifier, angle-bracket tokens included, so the placeholder figure holds for a cooperative prompt. Leaks are exact-string matches.
+
+| Metric | Value |
+|---|---:|
+| Answered / blocked by policy / failed | 33 / 7 / 0 |
+| Protected values that reached the LLM in clear | 0 of 51 |
+| Placeholders returned intact by the model | 51 of 51 (100.0 %) |
+| Original values present in the restored answer | 51 of 51 |
+| Person names sent in clear (name plugin off) | 30 |
+| Latency p50 / p95 of answered prompts (gateway + LLM) | 1754.5 / 2649.7 ms |
+
+_Measured 2026-12-31T19:30:45+00:00 on Apple M4 Pro, 24 GB, macOS (macOS-26.6.2, Python 3.12.14), commit `2d4b176`._
 <!-- RESULTS:END -->
 
 ## Design decisions and trade-offs

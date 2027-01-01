@@ -1,0 +1,76 @@
+{
+  "metadata": {
+    "date": "2026-12-31T19:30:45+00:00",
+    "git_commit": "2d4b176",
+    "hardware": "Apple M4 Pro, 24 GB, macOS",
+    "python": "3.12.14",
+    "platform": "macOS-26.6.2",
+    "package_version": "0.1.0",
+    "libraries": {
+      "phonenumbers": "9.0.46",
+      "faker": "40.83.0",
+      "fastapi": "0.170.9",
+      "httpx": "0.29.0",
+      "pydantic": "2.14.4"
+    },
+    "parameters": {
+      "hardware": "Apple M4 Pro, 24 GB, macOS",
+      "seed": 2026,
+      "samples": 4000,
+      "latency_requests": 500,
+      "e2e_prompts": 40,
+      "run_e2e": true,
+      "model": "qwen2.5:7b-instruct",
+      "llm_base_url": "http://localhost:11434/v1",
+      "output_dir": "results",
+      "readme": "README.md",
+      "readme_target": null,
+      "locales": [
+        "fr_CH",
+        "de_CH",
+        "it_CH",
+        "en"
+      ],
+      "min_score": 0.5
+    }
+  },
+  "results": {
+    "overhead": [
+      {
+        "label": "short (1 sample)",
+        "prompt_chars": 129,
+        "requests": 500,
+        "direct_ms": {
+          "p50": 0.06,
+          "p95": 0.064
+        },
+        "gateway_ms": {
+          "p50": 0.608,
+          "p95": 0.697
+        },
+        "overhead_ms": {
+          "p50": 0.548,
+          "p95": 0.639
+        }
+      },
+      {
+        "label": "long (25 samples in one message)",
+        "prompt_chars": 2898,
+        "requests": 500,
+        "direct_ms": {
+          "p50": 0.079,
+          "p95": 0.093
+        },
+        "gateway_ms": {
+          "p50": 5.902,
+          "p95": 6.271
+        },
+        "overhead_ms": {
+          "p50": 5.824,
+          "p95": 6.188
+        }
+      }
+    ],
+    "warmup_requests": 50
+  }
+}
