@@ -15,6 +15,7 @@ from typing import Any
 import httpx
 
 from pii_gateway.config import Settings
+from pii_gateway.evaluation.results import TIMING_DECIMALS
 from pii_gateway.evaluation.stats import percentile
 from pii_gateway.gateway.app import create_app
 from pii_gateway.gateway.upstream import UpstreamClient
@@ -114,4 +115,7 @@ async def _measure(
 
 
 def _summary(values: list[float]) -> dict[str, float]:
-    return {"p50": round(percentile(values, 50), 3), "p95": round(percentile(values, 95), 3)}
+    return {
+        "p50": round(percentile(values, 50), TIMING_DECIMALS),
+        "p95": round(percentile(values, 95), TIMING_DECIMALS),
+    }

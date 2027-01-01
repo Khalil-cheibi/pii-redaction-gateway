@@ -7,12 +7,16 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from pii_gateway import __version__
 
 _LIBRARIES = ("phonenumbers", "faker", "fastapi", "httpx", "pydantic")
 _GIT_TIMEOUT_S = 5
+# Decimals kept for timings in the result files. The renderer prints as many, no fewer
+# (a stored timing would be rounded twice) and no more (digits that were never measured).
+TIMING_DECIMALS: Final = 3  # in-process timings in ms: detection, gateway overhead
+LLM_LATENCY_DECIMALS: Final = 1  # round trips through the LLM, in ms
 
 
 def git_commit() -> str:

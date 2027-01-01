@@ -4,6 +4,7 @@ from typing import Any
 
 import pytest
 
+from pii_gateway.evaluation.metrics import SpanCounts
 from pii_gateway.evaluation.render import (
     RESULTS_END,
     RESULTS_START,
@@ -115,8 +116,88 @@ def test_render_results_includes_every_section(tmp_path: Path) -> None:
     assert "`fake-model`" in markdown
     assert "to repeat every identifier" in markdown  # the prompt is disclosed
     assert "| Placeholders returned intact by the model | 5 of 6 (83.3 %) |" in markdown
-    assert "| Latency p50 / p95 of answered prompts (gateway + LLM) | 900 / 1500 ms |" in markdown
+    assert "| Latency p50 / p95 of answered prompts (gateway + LLM) | 900.0 / 1500.0 ms |" in (
+        markdown
+    )
     assert "commit `abc1234`" in markdown
+
+
+def test_every_detection_row_rounds_the_ratios_of_its_counts_once(tmp_path: Path) -> None:
+    # Rounded to 4 decimals first, as the JSON stores them, these ratios printed one unit
+    # off: PHONE of the seed-2026 run showed 0.991 and 99.1 %, and every ratio of the
+    # two other rows lies as close to a rounding boundary.
+    phone = SpanCounts(support=838, predicted=830, exact=830, masked=830)
+    overall = SpanCounts(support=126, predicted=141, exact=103, masked=103)
+    person = SpanCounts(support=118, predicted=118, exact=100, masked=100)
+    default = {
+        **DETECTION["default"],
+        "per_type": {"PHONE": phone.as_dict()},
+        "overall": overall.as_dict(),
+    }
+    names = {"per_type": {"PERSON": person.as_dict()}}
+    _write(tmp_path, "detection.json", {"default": default, "names_gazetteer": names})
+
+    markdown = render_results(tmp_path)
+
+    assert "| PHONE | 838 | 1.000 | 0.990 | 0.995 | 99.0 % |" in markdown
+    assert "| **Overall (micro)** | 126 | 0.730 | 0.817 | 0.772 | 81.7 % |" in markdown
+    assert (
+        "| PERSON (opt-in gazetteer, known-names setting) | 118 | 0.847 | 0.847 | 0.847 | 84.7 % |"
+    ) in markdown
+
+
+def test_masked_column_comes_from_the_masked_count_not_the_exact_matches(tmp_path: Path) -> None:
+    # A value can be fully masked by detections of other types without an exact span match,
+    # so Masked (830 of 838) must not fall back to Recall (820 of 838 = 97.9 %).
+    phone = SpanCounts(support=838, predicted=830, exact=820, masked=830)
+    default = {**DETECTION["default"], "per_type": {"PHONE": phone.as_dict()}}
+    _write(tmp_path, "detection.json", {**DETECTION, "default": default})
+
+    markdown = render_results(tmp_path)
+
+    assert "| PHONE | 838 | 0.988 | 0.979 | 0.983 | 99.0 % |" in markdown
+
+
+def test_detection_files_without_a_masked_count_fall_back_to_the_stored_rate(
+    tmp_path: Path,
+) -> None:
+    # Written before the count was stored: only the rate, rounded to 4 decimals, is known.
+    legacy_phone = {
+        "support": 838,
+        "predicted": 830,
+        "exact_matches": 830,
+        "precision": 1.0,
+        "recall": 0.9905,
+        "f1": 0.9952,
+        "masked_rate": 0.9952,
+    }
+    default = {**DETECTION["default"], "per_type": {"PHONE": legacy_phone}}
+    _write(tmp_path, "detection.json", {**DETECTION, "default": default})
+
+    markdown = render_results(tmp_path)
+
+    assert "| PHONE | 838 | 1.000 | 0.990 | 0.995 | 99.5 % |" in markdown
+
+
+def test_placeholder_share_is_computed_from_the_counts(tmp_path: Path) -> None:
+    # 830 of 838 is stored as 0.9905, which a second rounding printed as 99.1 %.
+    counts = {"placeholders_sent": 838, "placeholders_returned_intact": 830}
+    _write(tmp_path, "e2e.json", {**E2E, **counts, "placeholder_fidelity": 0.9905})
+
+    markdown = render_results(tmp_path)
+
+    assert "| Placeholders returned intact by the model | 830 of 838 (99.0 %) |" in markdown
+
+
+def test_llm_latency_is_shown_with_the_decimals_it_was_stored_with(tmp_path: Path) -> None:
+    # Stored with 1 decimal: printing 0 would round it twice (1754.5 became 1754).
+    _write(tmp_path, "e2e.json", {**E2E, "latency_ms": {"p50": 1754.5, "p95": 2649.7}})
+
+    markdown = render_results(tmp_path)
+
+    assert "| Latency p50 / p95 of answered prompts (gateway + LLM) | 1754.5 / 2649.7 ms |" in (
+        markdown
+    )
 
 
 def test_render_into_writes_a_copy_when_asked(tmp_path: Path) -> None:

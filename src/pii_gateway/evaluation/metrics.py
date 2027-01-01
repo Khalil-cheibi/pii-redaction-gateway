@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from pii_gateway.entities import Detection
 from pii_gateway.evaluation.corpus import Span
-from pii_gateway.evaluation.stats import ratio
+from pii_gateway.evaluation.stats import f1_score, ratio
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,18 +40,23 @@ class SpanCounts:
 
     @property
     def f1(self) -> float:
-        total = self.precision + self.recall
-        return 2 * self.precision * self.recall / total if total else 0.0
+        return f1_score(self.precision, self.recall)
 
     @property
     def masked_rate(self) -> float:
         return ratio(self.masked, self.support)
 
     def as_dict(self) -> dict[str, float | int]:
+        """Every count, then the ratios rounded for readers of the JSON.
+
+        The README renderer computes its ratios from the counts: printing these rounded
+        ratios with fewer decimals would round them twice.
+        """
         return {
             "support": self.support,
             "predicted": self.predicted,
             "exact_matches": self.exact,
+            "masked": self.masked,
             "precision": round(self.precision, 4),
             "recall": round(self.recall, 4),
             "f1": round(self.f1, 4),

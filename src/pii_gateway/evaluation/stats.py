@@ -20,3 +20,9 @@ def percentile(values: Sequence[float], q: float) -> float:
 
 def ratio(numerator: int, denominator: int) -> float:
     return numerator / denominator if denominator else 0.0
+
+
+def f1_score(precision: float, recall: float) -> float:
+    """Harmonic mean of precision and recall (0.0 when both are 0)."""
+    total = precision + recall
+    return 2 * precision * recall / total if total else 0.0

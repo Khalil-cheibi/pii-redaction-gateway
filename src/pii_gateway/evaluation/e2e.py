@@ -17,6 +17,7 @@ import httpx
 from pii_gateway.config import Settings
 from pii_gateway.entities import EntityType
 from pii_gateway.evaluation.corpus import Sample
+from pii_gateway.evaluation.results import LLM_LATENCY_DECIMALS
 from pii_gateway.evaluation.stats import percentile, ratio
 from pii_gateway.gateway.app import create_app
 from pii_gateway.gateway.responses import POLICY_BLOCKED_CODE
@@ -192,7 +193,7 @@ def _aggregate(outcomes: Sequence[_Outcome], durations: Sequence[float]) -> EndT
         placeholders_returned=sum(o.placeholders_returned for o in answered),
         values_restored=sum(o.restored for o in answered),
         latency_ms={
-            "p50": round(percentile(latencies, 50), 1) if latencies else 0.0,
-            "p95": round(percentile(latencies, 95), 1) if latencies else 0.0,
+            "p50": round(percentile(latencies, 50), LLM_LATENCY_DECIMALS) if latencies else 0.0,
+            "p95": round(percentile(latencies, 95), LLM_LATENCY_DECIMALS) if latencies else 0.0,
         },
     )

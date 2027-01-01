@@ -10,6 +10,7 @@ from typing import Any
 from pii_gateway.analyzer import Analyzer
 from pii_gateway.evaluation.corpus import NEGATIVE_KINDS, Sample
 from pii_gateway.evaluation.metrics import SpanCounts, count_type, flagged_negatives
+from pii_gateway.evaluation.results import TIMING_DECIMALS
 from pii_gateway.evaluation.stats import percentile
 
 
@@ -58,7 +59,7 @@ def evaluate_detection(
         negatives_total={kind: negatives_total[kind] for kind in NEGATIVE_KINDS},
         negatives_flagged=dict(negatives_flagged),
         latency_ms={
-            "p50": round(percentile(durations, 50), 3),
-            "p95": round(percentile(durations, 95), 3),
+            "p50": round(percentile(durations, 50), TIMING_DECIMALS),
+            "p95": round(percentile(durations, 95), TIMING_DECIMALS),
         },
     )

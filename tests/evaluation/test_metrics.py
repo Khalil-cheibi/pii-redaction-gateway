@@ -48,6 +48,23 @@ def test_counts_add_up() -> None:
     assert total.as_dict()["recall"] == 0.5
 
 
+def test_as_dict_stores_every_count_next_to_the_rounded_ratios() -> None:
+    # The renderer computes each ratio from the counts: printing a rounded ratio to fewer
+    # decimals would round it twice (recall 830 / 838 is stored as 0.9905, printed 0.991).
+    counts = SpanCounts(support=838, predicted=830, exact=830, masked=830)
+
+    assert counts.as_dict() == {
+        "support": 838,
+        "predicted": 830,
+        "exact_matches": 830,
+        "masked": 830,
+        "precision": 1.0,
+        "recall": 0.9905,
+        "f1": 0.9952,
+        "masked_rate": 0.9905,
+    }
+
+
 def test_flagged_negatives_reports_overlapped_kinds() -> None:
     negatives = [Span("ORDER", 0, 8), Span("DATE", 10, 20)]
     assert flagged_negatives(negatives, [_detection(EntityType.PHONE, 5, 9)]) == ["ORDER"]
