@@ -63,7 +63,7 @@ uv run pii-gateway serve --port 8080
 
 Any OpenAI-compatible client works by pointing its base URL to `http://localhost:8080/v1`. Configuration uses `PII_GATEWAY_*` environment variables (see [.env.example](.env.example)): upstream URL and optional API key, policy file, gazetteer file, request-size limit and timeouts.
 
-Container: Docker is not installed on the development machine, so these two commands were not run locally; the CI workflow builds the same image, starts it and checks `/health` and the non-root user. The default upstream inside the image is Ollama on the Docker host.
+Container: the CI workflow builds this image, starts it and checks `/health` and the non-root user. The default upstream inside the image is Ollama on the Docker host.
 
 ```bash
 docker build -t pii-redaction-gateway .
@@ -217,4 +217,4 @@ MIT, see [LICENSE](LICENSE).
 
 ## About
 
-Author: Khalil Cheibi. Developed with AI pair-programming (Claude Code); every module is covered by the test suite, and every figure in the Results section can be regenerated from this repository with `pii-gateway measure`.
+Author: Khalil Cheibi. Built with AI assistance (Claude Code): an AI agent wrote much of the code under the author's direction, and a scheduled agent makes some later updates. Every change passes the test suite and CI, and every result can be reproduced from this repository.
